@@ -51,6 +51,7 @@ def test_migration_seeds_every_method_with_installments_off():
     assert set(PaymentMethod.objects.values_list("code", flat=True)) == set(PaymentCode.values)
     assert not PaymentMethod.objects.get(code="digipay").is_active
     assert not PaymentMethod.objects.get(code="snapppay").is_active
+    assert not PaymentMethod.objects.get(code="sep").is_active
 
 
 def test_methods_endpoint_lists_only_active_and_hides_secrets(api_client):
@@ -107,14 +108,88 @@ def test_admin_form_keeps_secret_when_left_blank():
     assert saved.client_secret == "csecret"
 
 
-@pytest.mark.parametrize("code", ["zarinpal", "digipay", "snapppay"])
+@pytest.mark.parametrize("code", ["zarinpal", "digipay", "snapppay", "sep"])
 def test_admin_pages_open_and_show_the_right_fields(admin_client, code):
     method = PaymentMethod.objects.get(code=code)
     assert admin_client.get("/admin/payments/paymentmethod/").status_code == 200
     page = admin_client.get(f"/admin/payments/paymentmethod/{method.pk}/change/")
     assert page.status_code == 200
-    assert (b'name="client_secret"' in page.content) == (code != "zarinpal")
+    assert (b'name="client_secret"' in page.content) == (code in ("digipay", "snapppay"))
     assert (b'name="merchant_id"' in page.content) == (code == "zarinpal")
+    assert (b'name="terminal_id"' in page.content) == (code == "sep")
+
+
+@pytest.mark.parametrize("terminal_id", [None, 0])
+def test_sep_requires_a_positive_terminal_id(terminal_id):
+    method = PaymentMethod.objects.get(code=PaymentCode.SEP)
+    method.terminal_id = terminal_id
+    method.is_active = True
+    with pytest.raises(ValidationError):
+        method.full_clean()
+
+
+@pytest.mark.parametrize("outcome", ["verified", "already_verified", "wrong_amount", "wrong_terminal", "duplicate"])
+def test_sep_payment(auth_client, api_client, variant, address, shipping, outcome):
+    enable("sep", terminal_id=12345)
+    order = checkout(auth_client, variant, address, shipping).json()
+    amount_rial = order["total"] * 10
+    with mock.patch("httpx.post", return_value=json_response({"status": 1, "token": "test+token"})) as post:
+        response = start(auth_client, order["id"], "sep")
+    assert response.status_code == 200
+    assert response.json()["redirect_url"] == "https://sep.shaparak.ir/OnlinePG/SendToken?token=test%2Btoken"
+    payment = Payment.objects.get(pk=response.json()["payment_id"])
+    token_payload = post.call_args.kwargs["json"]
+    assert post.call_args.args[0] == "https://sep.shaparak.ir/OnlinePG/OnlinePG"
+    assert token_payload["ResNum"] == payment.authority
+    assert token_payload["RedirectUrl"].endswith(f"/api/payments/callback?authority={payment.authority}")
+    assert token_payload["TerminalId"] == "12345"
+    assert token_payload["Amount"] == amount_rial
+
+    if outcome == "duplicate":
+        Order.objects.filter(pk=order["id"]).update(status=OrderStatus.PAID)
+        Payment.objects.create(
+            order_id=order["id"], amount=order["total"], gateway=PaymentCode.FAKE, status=PaymentStatus.SUCCESS
+        )
+
+    # Verification must keep using the terminal and session key issued at payment start.
+    PaymentMethod.objects.filter(code=PaymentCode.SEP).update(terminal_id=67890)
+    detail = {
+        "RefNum": "test+ref/1",
+        "TerminalNumber": 12345 if outcome != "wrong_terminal" else 98765,
+        "OrginalAmount": amount_rial,
+        "AffectiveAmount": amount_rial if outcome != "wrong_amount" else amount_rial - 10,
+        "RRN": "123456789",
+    }
+    duplicate = outcome == "already_verified"
+    verification = {"Success": not duplicate, "ResultCode": 2 if duplicate else 0, "TransactionDetail": detail}
+    params = {"Authority": payment.authority, "Status": "OK", "TrackingCode": detail["RefNum"]}
+    replies = [json_response(verification), json_response({"Success": True, "ResultCode": 0})]
+    with mock.patch("httpx.post", side_effect=replies) as post:
+        result = api_client.get("/api/payments/verify/", params)
+        if outcome != "wrong_terminal":
+            assert api_client.get("/api/payments/verify/", params).json() == result.json()
+    assert post.call_count == (2 if outcome == "wrong_amount" else 1)
+    assert post.call_args_list[0].args[0].endswith("/VerifyTransaction")
+    assert post.call_args_list[0].kwargs["json"] == {
+        "RefNum": detail["RefNum"],
+        "TerminalNumber": 12345,
+        "TxnRandomSessionKey": token_payload["TxnRandomSessionKey"],
+    }
+    if outcome == "wrong_amount":
+        assert post.call_args_list[1].args[0].endswith("/ReverseTransaction")
+        assert result.json()["status"] == "failed"
+    elif outcome == "wrong_terminal":
+        assert result.status_code == 502
+    elif outcome == "duplicate":
+        payment.refresh_from_db()
+        assert result.json()["status"] == "failed"
+        assert payment.status == PaymentStatus.SUCCESS
+        assert payment.needs_refund
+    else:
+        assert result.json()["status"] == "success"
+        assert result.json()["ref_id"] == detail["RRN"]
+    paid = outcome in ("verified", "already_verified", "duplicate")
+    assert Order.objects.get(pk=order["id"]).status == (OrderStatus.PAID if paid else OrderStatus.PENDING)
 
 
 def test_admin_list_checkbox_refuses_method_without_credentials(admin_client):

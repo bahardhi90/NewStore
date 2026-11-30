@@ -45,6 +45,8 @@ class PaymentMethodAdmin(admin.ModelAdmin):
         general = ("code", "is_active", "title", "description", "logo", "order", "min_amount", "max_amount")
         if obj and obj.code == PaymentCode.ZARINPAL:
             connection = ("merchant_id", "sandbox")
+        elif obj and obj.code == PaymentCode.SEP:
+            connection = ("terminal_id",)
         elif obj and obj.code == PaymentCode.DIGIPAY:
             connection = ("username", "password", "client_id", "client_secret", "category", "sandbox", "api_url")
         elif obj and obj.code == PaymentCode.SNAPPPAY:
