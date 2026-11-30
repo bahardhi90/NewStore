@@ -14,7 +14,7 @@ from apps.orders.models import Order, OrderStatus
 from apps.orders.services import mark_order_paid
 
 from .gateways import GatewayError, get_gateway
-from .models import Payment, PaymentMethod, PaymentStatus
+from .models import Payment, PaymentCode, PaymentMethod, PaymentStatus
 
 logger = logging.getLogger(__name__)
 
@@ -73,6 +73,8 @@ def _result(payment: Payment) -> dict:
     order = payment.order
     if payment.status == PaymentStatus.SUCCESS:
         detail = msg.PAYMENT_ORDER_EXPIRED if payment.needs_refund else msg.PAYMENT_SUCCESS
+        if payment.needs_refund and payment.raw_response.get("duplicate_order_payment"):
+            detail = msg.PAYMENT_DUPLICATE
         status = "failed" if payment.needs_refund else "success"
     elif payment.status == PaymentStatus.CANCELLED:
         detail, status = msg.PAYMENT_CANCELLED, "cancelled"
@@ -135,7 +137,13 @@ def verify_payment(authority: str, gateway_status: str, tracking_code: str = "",
         payment.status = PaymentStatus.SUCCESS
         payment.ref_id = result.ref_id
         payment.card_pan = result.card_pan
-        fulfilled = mark_order_paid(order)
+        already_paid = (
+            payment.gateway == PaymentCode.SEP
+            and order.payments.filter(status=PaymentStatus.SUCCESS, needs_refund=False).exclude(pk=payment.pk).exists()
+        )
+        if already_paid:
+            payment.raw_response["duplicate_order_payment"] = True
+        fulfilled = not already_paid and mark_order_paid(order)
         payment.needs_refund = not fulfilled
         payment.save()
 

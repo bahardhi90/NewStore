@@ -37,4 +37,18 @@ describe("paymentResultPath", () => {
   it("shows the invalid-return page without an authority", () => {
     expect(paymentResultPath(new URLSearchParams("state=OK"))).toBe("/payment/result");
   });
+
+  it("passes the SEP reservation and reference through to verification", () => {
+    const out = query(paymentResultPath(new URLSearchParams("ResNum=sep-123&State=OK&Status=2&RefNum=a%2Bb%2Fc&Amount=10")));
+    expect(out.get("Authority")).toBe("sep-123");
+    expect(out.get("Status")).toBe("OK");
+    expect(out.get("TrackingCode")).toBe("a+b/c");
+    expect(out.has("Amount")).toBe(false);
+  });
+
+  it("handles a cancelled SEP return and rejects a mismatched reservation", () => {
+    const cancelled = query(paymentResultPath(new URLSearchParams("authority=sep-123&ResNum=sep-123&State=CanceledByUser&Status=1")));
+    expect(cancelled.get("Status")).toBe("NOK");
+    expect(paymentResultPath(new URLSearchParams("authority=sep-123&ResNum=sep-456&State=OK&Status=2&RefNum=ref"))).toBe("/payment/result");
+  });
 });

@@ -1,11 +1,26 @@
 /**
- * Digipay and SnappPay send the browser back with a POST, which a page can't receive. This maps
+ * Digipay, SnappPay and SEP send the browser back with a POST. This maps
  * their fields to the query string of /payment/result. Status is only a hint: the backend asks the
  * gateway directly before an order is marked as paid.
  */
 const SUCCESS_VALUES = ["OK", "SUCCESS"];
 
 export function paymentResultPath(params: URLSearchParams): string {
+  const reservation = params.get("ResNum");
+  const callbackAuthority = params.get("authority");
+  if (reservation?.startsWith("sep-") || callbackAuthority?.startsWith("sep-")) {
+    if (!reservation?.startsWith("sep-") || (callbackAuthority && callbackAuthority !== reservation)) {
+      return "/payment/result";
+    }
+    const refNum = params.get("RefNum");
+    const paid = params.get("State") === "OK" && params.get("Status") === "2";
+    if (paid && !refNum) return "/payment/result";
+
+    const query = new URLSearchParams({ Authority: reservation, Status: paid ? "OK" : "NOK" });
+    if (paid && refNum) query.set("TrackingCode", refNum);
+    return `/payment/result?${query.toString()}`;
+  }
+
   const authority = params.get("authority") ?? params.get("providerId") ?? params.get("transactionId");
   if (!authority) return "/payment/result";
 

@@ -44,6 +44,7 @@ PAYMENT_FAILED = "پرداخت ناموفق بود. در صورت کسر وجه�
 PAYMENT_CANCELLED = "پرداخت لغو شد."
 PAYMENT_AMOUNT_MISMATCH = "مبلغ پرداخت با مبلغ سفارش مطابقت ندارد."
 PAYMENT_ORDER_EXPIRED = "پرداخت انجام شد اما مهلت سفارش تمام شده بود. مبلغ به حساب شما بازگردانده می‌شود."
+PAYMENT_DUPLICATE = "این سفارش پیش‌تر پرداخت شده است. پرداخت دوم برای پیگیری بازگشت وجه ثبت شد."
 PAYMENT_METHOD_UNAVAILABLE = "این روش پرداخت برای سفارش شما در دسترس نیست."
 
 ORDER_STATUS_LABELS = {

@@ -1,6 +1,7 @@
 from django.conf import settings
 from django.core.cache import cache
 from django.core.exceptions import ValidationError
+from django.core.validators import MinValueValidator
 from django.db import models
 
 from apps.core.models import TimeStampedModel
@@ -18,6 +19,7 @@ class PaymentCode(models.TextChoices):
     ZARINPAL = "zarinpal", "زرین‌پال"
     DIGIPAY = "digipay", "دیجی‌پی"
     SNAPPPAY = "snapppay", "اسنپ‌پی"
+    SEP = "sep", "سپ"
     FAKE = "fake", "درگاه آزمایشی"
 
 
@@ -25,6 +27,7 @@ REQUIRED_CREDENTIALS = {
     PaymentCode.ZARINPAL: ["merchant_id"],
     PaymentCode.DIGIPAY: ["username", "password", "client_id", "client_secret"],
     PaymentCode.SNAPPPAY: ["username", "password", "client_id", "client_secret"],
+    PaymentCode.SEP: ["terminal_id"],
     PaymentCode.FAKE: [],
 }
 
@@ -57,6 +60,9 @@ class PaymentMethod(TimeStampedModel):
     sandbox = models.BooleanField("حالت آزمایشی (Sandbox)", default=False)
     api_url = models.URLField("آدرس API", blank=True, help_text="فقط اگر درگاه آدرس جداگانه‌ای به شما داده است.")
     merchant_id = models.CharField("شناسه پذیرنده (Merchant ID)", max_length=100, blank=True)
+    terminal_id = models.PositiveBigIntegerField(
+        "شماره ترمینال سپ", null=True, blank=True, validators=[MinValueValidator(1)]
+    )
     username = models.CharField("نام کاربری", max_length=150, blank=True)
     password = models.CharField("رمز عبور", max_length=255, blank=True)
     client_id = models.CharField("Client ID", max_length=255, blank=True)
