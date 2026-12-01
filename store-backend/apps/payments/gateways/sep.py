@@ -12,6 +12,7 @@ from .base import GatewayError, PaymentGateway, StartResult, VerifyResult
 
 BASE_URL = "https://sep.shaparak.ir"
 TRANSACTION_API = "/verifyTxnRandomSessionkey/ipg"
+MAX_SESSION_KEY = 2_147_483_647
 
 
 class SepGateway(PaymentGateway):
@@ -38,7 +39,8 @@ class SepGateway(PaymentGateway):
         if not terminal:
             raise GatewayError("SEP terminal ID is missing")
         authority = f"sep-{secrets.token_hex(16)}"
-        session_key = secrets.token_hex(16)
+        # SEP expects a JSON integer for the same key at token creation and verification.
+        session_key = secrets.randbelow(MAX_SESSION_KEY) + 1
         body = self._post(
             "/OnlinePG/OnlinePG",
             {
@@ -65,8 +67,10 @@ class SepGateway(PaymentGateway):
         ref_num = context.get("tracking_code")
         terminal = start.get("terminal_id")
         session_key = start.get("session_key")
-        if not ref_num or not terminal or not session_key:
+        if not ref_num or not terminal or session_key is None:
             raise GatewayError("SEP verification is missing transaction details")
+        if type(session_key) is not int or not 1 <= session_key <= MAX_SESSION_KEY:
+            raise GatewayError("SEP payment was started with an unsupported session key format")
         payload = {"RefNum": ref_num, "TerminalNumber": terminal, "TxnRandomSessionKey": session_key}
         body = self._post(f"{TRANSACTION_API}/VerifyTransaction", payload)
         code = body.get("ResultCode")
