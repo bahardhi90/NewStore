@@ -145,6 +145,9 @@ def test_sep_payment(auth_client, api_client, variant, address, shipping, outcom
     assert token_payload["RedirectUrl"] == "https://radawear.com/account/orders"
     assert token_payload["TerminalId"] == "12345"
     assert token_payload["Amount"] == amount_rial
+    assert type(token_payload["TxnRandomSessionKey"]) is int
+    assert 1 <= token_payload["TxnRandomSessionKey"] <= 2_147_483_647
+    assert payment.raw_request["session_key"] == token_payload["TxnRandomSessionKey"]
 
     if outcome == "duplicate":
         Order.objects.filter(pk=order["id"]).update(status=OrderStatus.PAID)
