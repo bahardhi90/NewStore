@@ -23,8 +23,12 @@ class SepGateway(PaymentGateway):
             response = httpx.post(f"{BASE_URL}{path}", json=payload, timeout=self.timeout)
             response.raise_for_status()
             body = response.json()
-        except (httpx.HTTPError, ValueError) as exc:
-            raise GatewayError(f"SEP request failed at {path}") from exc
+        except httpx.HTTPStatusError as exc:
+            raise GatewayError(f"SEP returned HTTP {exc.response.status_code} at {path}") from exc
+        except httpx.RequestError as exc:
+            raise GatewayError(f"SEP request failed at {path} ({type(exc).__name__})") from exc
+        except ValueError as exc:
+            raise GatewayError(f"SEP returned invalid JSON at {path}") from exc
         if not isinstance(body, dict):
             raise GatewayError(f"Invalid SEP response at {path}")
         return body
@@ -70,6 +74,8 @@ class SepGateway(PaymentGateway):
             return VerifyResult(success=False, raw={"result_code": code})
         # Code 2 reports a previous verification, for example after a lost response.
         if code not in (0, 2) or (code == 0 and body.get("Success") is not True):
+            if type(code) is int:
+                raise GatewayError(f"SEP could not verify the transaction (ResultCode {code})")
             raise GatewayError("SEP could not verify the transaction")
 
         detail = body.get("TransactionDetail") or body.get(" TransactionDetail")
