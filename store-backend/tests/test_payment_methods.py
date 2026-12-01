@@ -129,6 +129,7 @@ def test_sep_requires_a_positive_terminal_id(terminal_id):
 
 
 @pytest.mark.parametrize("outcome", ["verified", "already_verified", "wrong_amount", "wrong_terminal", "duplicate"])
+@override_settings(SEP_CALLBACK_URL="https://radawear.com/account/orders")
 def test_sep_payment(auth_client, api_client, variant, address, shipping, outcome):
     enable("sep", terminal_id=12345)
     order = checkout(auth_client, variant, address, shipping).json()
@@ -141,7 +142,7 @@ def test_sep_payment(auth_client, api_client, variant, address, shipping, outcom
     token_payload = post.call_args.kwargs["json"]
     assert post.call_args.args[0] == "https://sep.shaparak.ir/OnlinePG/OnlinePG"
     assert token_payload["ResNum"] == payment.authority
-    assert token_payload["RedirectUrl"].endswith(f"/api/payments/callback?authority={payment.authority}")
+    assert token_payload["RedirectUrl"] == "https://radawear.com/account/orders"
     assert token_payload["TerminalId"] == "12345"
     assert token_payload["Amount"] == amount_rial
 
