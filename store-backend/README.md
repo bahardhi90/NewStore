@@ -94,7 +94,7 @@ Business logic lives in `services.py` / `otp.py`; views only validate input and 
   right after verification; SnappPay is verified and settled in the same step.
 - **SEP (Saman Kish):** After applying migrations, open Payment Methods in admin, enter the SEP Terminal ID and enable
   the method. Register the backend server's outbound IP and the public frontend callback with SEP. The default callback
-  is `<FRONTEND_URL>/api/payments/callback`, configurable through `PAYMENT_POST_CALLBACK_URL`. This gateway uses standard
+  is `<FRONTEND_URL>/account/orders`, configurable through `SEP_CALLBACK_URL`. This gateway uses standard
   single settlement and sends amounts in Rial.
 - **Site name and logo:** Admin → "تنظیمات سایت". The site name shows until a logo is uploaded; changes appear within a minute.
 - **SMS (Melipayamak, no technical access needed):** Admin → "تنظیمات پیامک" picks the service (test mode only writes

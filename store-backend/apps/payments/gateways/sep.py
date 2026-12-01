@@ -4,6 +4,7 @@ import secrets
 from urllib.parse import urlencode
 
 import httpx
+from django.conf import settings
 
 from apps.core.pricing import toman_to_rial
 
@@ -40,7 +41,7 @@ class SepGateway(PaymentGateway):
                 "Action": "Token",
                 "TerminalId": str(terminal),
                 "ResNum": authority,
-                "RedirectUrl": self.post_callback_url(authority),
+                "RedirectUrl": settings.SEP_CALLBACK_URL,
                 "Amount": toman_to_rial(amount_toman),
                 "TxnRandomSessionKey": session_key,
             },

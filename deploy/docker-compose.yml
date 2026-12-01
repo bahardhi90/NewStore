@@ -1,8 +1,8 @@
 # RADA production stack: website + Django API + Postgres + Redis + Celery + Caddy (automatic HTTPS).
 #
-#   www.<DOMAIN>  -> Next.js website        (frontend)
+#   <DOMAIN>      -> Next.js website        (frontend)
 #   api.<DOMAIN>  -> Django API and /admin   (web), /static and /media served by Caddy
-#   <DOMAIN>      -> redirects to www
+#   www.<DOMAIN>  -> redirects to the apex domain
 #
 # Run from this folder:  docker compose up -d --build
 # Settings come from .env next to this file (copy .env.example and fill it in).
@@ -31,7 +31,7 @@ x-backend: &backend
     REDIS_URL: redis://redis:6379/0
     CELERY_BROKER_URL: redis://redis:6379/1
     ALLOWED_HOSTS: api.${DOMAIN},localhost
-    FRONTEND_URL: https://www.${DOMAIN}
+    FRONTEND_URL: https://${DOMAIN}
     NUM_PROXIES: "1"
     USE_X_FORWARDED_HOST: "True"
   volumes:
@@ -96,13 +96,13 @@ services:
       args:
         <<: *proxy-args
         NEXT_PUBLIC_API_URL: https://api.${DOMAIN}/api
-        NEXT_PUBLIC_SITE_URL: https://www.${DOMAIN}
+        NEXT_PUBLIC_SITE_URL: https://${DOMAIN}
         NEXT_PUBLIC_USE_MOCKS: "false"
     image: radawear-frontend:latest
     restart: unless-stopped
     environment:
       NEXT_PUBLIC_API_URL: https://api.${DOMAIN}/api
-      NEXT_PUBLIC_SITE_URL: https://www.${DOMAIN}
+      NEXT_PUBLIC_SITE_URL: https://${DOMAIN}
       # Server-side calls go straight to Django inside Docker (faster, and keeps each visitor's IP).
       API_URL: http://web:8000/api
     depends_on:

@@ -1,12 +1,12 @@
-# Putting RADA online ([www.radawear.com](https://www.radawear.com/))
+# Putting RADA online ([radawear.com](https://radawear.com/))
 
 Everything runs with Docker on one Linux server. Caddy in front gets free HTTPS certificates automatically.
 
 | Address | What it serves |
 |---|---|
-| `https://www.radawear.com` | The shop (Next.js) |
+| `https://radawear.com` | The shop (Next.js) |
 | `https://api.radawear.com` | The API, and the admin panel at `/admin/` |
-| `https://radawear.com` | Redirects to www |
+| `https://www.radawear.com` | Redirects to the shop |
 
 Steps 1–5 are done once. After that, publishing changes is step 6.
 
@@ -88,7 +88,7 @@ docker compose ps                 # all "Up"
 docker compose logs caddy --tail 20   # look for "certificate obtained successfully"
 ```
 
-Open https://www.radawear.com. At this point the database is empty. Step 5 brings your current content over; if you'd rather start fresh, create an admin user instead:
+Open https://radawear.com. At this point the database is empty. Step 5 brings your current content over; if you'd rather start fresh, create an admin user instead:
 
 ```bash
 docker compose exec web python manage.py createsuperuser
@@ -163,7 +163,7 @@ sh /srv/radawear/deploy/update.sh
 
 - **روش‌های پرداخت:** activate Zarinpal (and Digipay or SnappPay) with your real merchant details. The test gateway is hidden in production.
 - **تنظیمات پیامک:** switch to Melipayamak, then enter the pattern codes in **پیامک‌های خودکار**. Add the server's IP in the Melipayamak panel's allowed IP list.
-- At your payment gateway, register the site address `https://www.radawear.com` if they ask for it.
+- The SEP merchant website is `https://radawear.com/` and its registered callback is `https://radawear.com/account/orders`.
 
 ## Daily backup (recommended)
 
