@@ -72,3 +72,12 @@ def notify_order(order) -> None:
     event = STATUS_EVENTS.get(order.status)
     if event and SmsTemplate.objects.filter(event=event, is_active=True).exists():
         notify(event, order.user.phone, order_values(order))
+
+
+def notify_admin_payment(order_number: str) -> None:
+    event = SmsEvent.ADMIN_ORDER_PAID
+    if not SmsTemplate.objects.filter(event=event, is_active=True).exists():
+        return
+    phone = SmsSettings.load().admin_payment_phone
+    if phone:
+        notify(event, phone, {"order_number": order_number})

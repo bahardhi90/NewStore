@@ -9,7 +9,7 @@ from django.utils import timezone
 
 from apps.core import messages as msg
 from apps.core.exceptions import StoreError
-from apps.notifications.services import notify_order
+from apps.notifications.services import notify_admin_payment, notify_order
 from apps.orders.models import Order, OrderStatus
 from apps.orders.services import mark_order_paid
 
@@ -137,10 +137,10 @@ def verify_payment(authority: str, gateway_status: str, tracking_code: str = "",
         payment.status = PaymentStatus.SUCCESS
         payment.ref_id = result.ref_id
         payment.card_pan = result.card_pan
-        already_paid = (
-            payment.gateway == PaymentCode.SEP
-            and order.payments.filter(status=PaymentStatus.SUCCESS, needs_refund=False).exclude(pk=payment.pk).exists()
+        has_successful_payment = (
+            order.payments.filter(status=PaymentStatus.SUCCESS, needs_refund=False).exclude(pk=payment.pk).exists()
         )
+        already_paid = payment.gateway == PaymentCode.SEP and has_successful_payment
         if already_paid:
             payment.raw_response["duplicate_order_payment"] = True
         fulfilled = not already_paid and mark_order_paid(order)
@@ -149,5 +149,7 @@ def verify_payment(authority: str, gateway_status: str, tracking_code: str = "",
 
         if fulfilled:
             notify_order(order)
+            if not has_successful_payment:
+                notify_admin_payment(order.number)
         payment.order = order
         return _result(payment)

@@ -122,6 +122,28 @@ def test_paid_order_sends_the_purchase_sms(
     assert order["number"] in log.text
 
 
+def test_verified_payment_sends_admin_sms_once(
+    auth_client, api_client, variant, address, shipping, django_capture_on_commit_callbacks
+):
+    config = SmsSettings.load()
+    config.admin_payment_phone = "09120000000"
+    config.save(update_fields=["admin_payment_phone"])
+    SmsTemplate.objects.filter(event=SmsEvent.ADMIN_ORDER_PAID).update(is_active=True)
+
+    order = checkout(auth_client, variant, address, shipping).json()
+    start = auth_client.post("/api/payments/start/", {"order_id": order["id"]}, format="json").json()
+    authority = Payment.objects.get(pk=start["payment_id"]).authority
+    with django_capture_on_commit_callbacks(execute=True):
+        for _ in range(2):
+            verified = api_client.get(f"/api/payments/verify/?Authority={authority}&Status=OK")
+            assert verified.json()["status"] == "success"
+
+    log = SmsLog.objects.get(event=SmsEvent.ADMIN_ORDER_PAID)
+    assert log.phone == config.admin_payment_phone
+    assert log.text == f"یک خرید موفق با شماره سفارش {order['number']} ثبت شده است"
+    assert SmsLog.objects.filter(event=SmsEvent.ORDER_PAID).exists()
+
+
 def test_admin_status_change_sends_sms_only_when_switched_on(
     client, auth_client, variant, address, shipping, django_capture_on_commit_callbacks
 ):

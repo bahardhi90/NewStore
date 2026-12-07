@@ -2,6 +2,8 @@ from django import forms
 from django.contrib import admin, messages
 from django.utils.html import format_html, format_html_join
 
+from apps.core.utils import normalize_phone
+
 from .models import SmsLog, SmsSettings, SmsTemplate
 from .providers import SmsError
 from .services import send_now
@@ -13,6 +15,7 @@ PANEL_STEPS = (
 
 
 class SmsSettingsForm(forms.ModelForm):
+    admin_payment_phone = forms.CharField(label="شماره موبایل مدیر برای اعلان پرداخت", required=False)
     password = forms.CharField(
         label="رمز عبور / کلید API ملی پیامک",
         required=False,
@@ -22,7 +25,10 @@ class SmsSettingsForm(forms.ModelForm):
 
     class Meta:
         model = SmsSettings
-        fields = ["provider", "username", "password", "api_url"]
+        fields = ["provider", "username", "password", "api_url", "admin_payment_phone"]
+
+    def clean_admin_payment_phone(self) -> str:
+        return normalize_phone(self.cleaned_data["admin_payment_phone"])
 
     def clean_password(self) -> str:
         return self.cleaned_data["password"] or self.instance.password
@@ -33,7 +39,7 @@ class SmsSettingsAdmin(admin.ModelAdmin):
     form = SmsSettingsForm
     list_display = ["__str__", "provider", "username"]
     fieldsets = [
-        (None, {"fields": ["provider"]}),
+        (None, {"fields": ["provider", "admin_payment_phone"]}),
         ("اطلاعات ورود به ملی پیامک", {"fields": ["username", "password", "api_url"]}),
     ]
 
