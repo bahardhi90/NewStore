@@ -1,9 +1,33 @@
+from uuid import uuid4
+
 from django import forms
 from django.contrib import admin, messages
 from django.contrib.admin.helpers import ActionForm
+from django.db import transaction
+from django.http import HttpResponseRedirect
+from django.urls import reverse
 from django.utils.html import format_html
 
 from .models import Category, Collection, Product, ProductImage, Variant
+
+
+def duplicate_title_error(title, product_id):
+    if Product.objects.filter(title=title).exclude(pk=product_id).exists():
+        return f"محصول با نام «{title}» تکراری است. نام محصول را تغییر دهید."
+    return None
+
+
+class ProductAdminForm(forms.ModelForm):
+    def clean(self):
+        cleaned_data = super().clean()
+        if cleaned_data.get("is_active") and (
+            self.instance._state.adding or {"is_active", "title"}.intersection(self.changed_data)
+        ):
+            title = cleaned_data.get("title", self.instance.title)
+            error = duplicate_title_error(title, self.instance.pk)
+            if error:
+                self.add_error("is_active", error)
+        return cleaned_data
 
 
 class DiscountActionForm(ActionForm):
@@ -61,6 +85,7 @@ class CollectionAdmin(admin.ModelAdmin):
 
 @admin.register(Product)
 class ProductAdmin(admin.ModelAdmin):
+    form = ProductAdminForm
     list_display = ["title", "category", "base_price", "discount_percent", "final_price", "total_stock", "is_active"]
     list_filter = ["is_active", "category", "collections", "created_at"]
     list_editable = ["is_active"]
@@ -71,7 +96,10 @@ class ProductAdmin(admin.ModelAdmin):
     inlines = [VariantInline, ProductImageInline]
     list_select_related = ["category"]
     action_form = DiscountActionForm
-    actions = ["apply_discount", "remove_discount", "activate", "deactivate"]
+    actions = ["apply_discount", "remove_discount", "activate", "deactivate", "duplicate_products"]
+
+    def get_changelist_form(self, request, **kwargs):
+        return super().get_changelist_form(request, form=self.form, **kwargs)
 
     def get_queryset(self, request):
         return super().get_queryset(request).prefetch_related("variants")
@@ -107,9 +135,53 @@ class ProductAdmin(admin.ModelAdmin):
 
     @admin.action(description="فعال‌سازی")
     def activate(self, request, queryset):
-        for product in queryset:
+        for product in queryset.filter(is_active=False):
+            error = duplicate_title_error(product.title, product.pk)
+            if error:
+                self.message_user(request, error, messages.ERROR)
+                continue
             product.is_active = True
             product.save(update_fields=["is_active", "updated_at"])
+
+    def has_duplicate_permission(self, request):
+        return self.has_add_permission(request) and self.has_change_permission(request)
+
+    @admin.action(permissions=["duplicate"], description="کپی محصولات انتخاب‌شده")
+    @transaction.atomic
+    def duplicate_products(self, request, queryset):
+        copies = []
+        slug_limit = Product._meta.get_field("slug").max_length
+        for product in queryset.prefetch_related("collections", "images"):
+            suffix = f"-copy-{uuid4().hex}"
+            copy = Product.objects.create(
+                title=product.title,
+                slug=product.slug[: slug_limit - len(suffix)] + suffix,
+                description=product.description,
+                category_id=product.category_id,
+                base_price=product.base_price,
+                discount_percent=product.discount_percent,
+                is_active=False,
+                sales_count=0,
+            )
+            copy.collections.set(product.collections.all())
+            for image in product.images.all():
+                ProductImage.objects.create(
+                    product=copy, image=image.image.name, color=image.color, alt=image.alt, order=image.order
+                )
+            for variant in product.variants.all():
+                Variant.objects.create(
+                    product=copy,
+                    size=variant.size,
+                    color=variant.color,
+                    color_hex=variant.color_hex,
+                    stock=0,
+                    sku=f"COPY-{uuid4().hex}",
+                )
+            copies.append(copy)
+
+        self.message_user(request, f"{len(copies)} محصول کپی شد.", messages.SUCCESS)
+        if len(copies) == 1:
+            return HttpResponseRedirect(reverse("admin:catalog_product_change", args=[copies[0].pk]))
 
     @admin.action(description="غیرفعال‌سازی")
     def deactivate(self, request, queryset):
