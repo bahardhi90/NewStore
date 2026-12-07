@@ -2,6 +2,7 @@ from django.core.exceptions import ValidationError
 from django.db import models
 
 from apps.core.models import TimeStampedModel
+from apps.core.utils import validate_phone
 
 from .events import SPECS, SmsEvent, placeholders, to_pattern_text
 
@@ -15,6 +16,10 @@ class SmsProvider(models.TextChoices):
 
 class SmsSettings(TimeStampedModel):
     """Single row: which SMS service is used and its login details."""
+
+    admin_payment_phone = models.CharField(
+        "شماره موبایل مدیر برای اعلان پرداخت", max_length=11, blank=True, validators=[validate_phone]
+    )
 
     provider = models.CharField("سرویس پیامک", max_length=20, choices=SmsProvider.choices, default=SmsProvider.CONSOLE)
     username = models.CharField("نام کاربری ملی پیامک", max_length=100, blank=True)

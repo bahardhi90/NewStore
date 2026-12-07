@@ -7,9 +7,10 @@ def seed(apps, schema_editor):
     SmsSettings = apps.get_model("notifications", "SmsSettings")
     SmsTemplate = apps.get_model("notifications", "SmsTemplate")
     SmsSettings.objects.get_or_create(pk=1)
-    for event, spec in SPECS.items():
+    for event, _label in SmsTemplate._meta.get_field("event").choices:
+        spec = SPECS[event]
         SmsTemplate.objects.get_or_create(
-            event=str(event), defaults={"text": spec.default_text, "is_active": spec.default_active}
+            event=event, defaults={"text": spec.default_text, "is_active": spec.default_active}
         )
 
 

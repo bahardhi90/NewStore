@@ -15,6 +15,7 @@ class SmsEvent(models.TextChoices):
     OTP = "otp", "کد ورود / ثبت‌نام"
     WELCOME = "welcome", "خوش‌آمدگویی پس از ثبت‌نام"
     ORDER_PAID = "order_paid", "پرداخت موفق سفارش"
+    ADMIN_ORDER_PAID = "admin_order_paid", "اطلاع پرداخت موفق به مدیر"
     ORDER_SHIPPED = "order_shipped", "ارسال سفارش"
     ORDER_DELIVERED = "order_delivered", "تحویل سفارش"
     ORDER_CANCELLED = "order_cancelled", "لغو سفارش"
@@ -55,6 +56,11 @@ SPECS: dict[str, EventSpec] = {
         default_text="{name} عزیز، خرید {products} با موفقیت انجام شد. شماره سفارش: {order_number}",
         default_active=True,
         sample=ORDER_SAMPLE,
+    ),
+    SmsEvent.ADMIN_ORDER_PAID: EventSpec(
+        variables={"order_number": ORDER["order_number"]},
+        default_text="یک خرید موفق با شماره سفارش {order_number} ثبت شده است",
+        sample={"order_number": ORDER_SAMPLE["order_number"]},
     ),
     SmsEvent.ORDER_SHIPPED: EventSpec(
         variables={**COMMON, **ORDER, "tracking_code": "کد رهگیری مرسوله"},
