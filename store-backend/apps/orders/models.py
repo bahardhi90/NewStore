@@ -95,6 +95,11 @@ class OrderItem(models.Model):
     unit_price = models.PositiveIntegerField("قیمت پایه")
     discount_percent = models.PositiveSmallIntegerField("درصد تخفیف")
     final_unit_price = models.PositiveIntegerField("قیمت واحد نهایی")
+    campaign_entry = models.ForeignKey(
+        "catalog.CampaignProduct", on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="order_items",
+    )
+    campaign = models.JSONField(null=True, blank=True)
     line_total = models.PositiveIntegerField("جمع")
 
     class Meta:

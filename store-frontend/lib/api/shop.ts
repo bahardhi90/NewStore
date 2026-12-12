@@ -45,6 +45,7 @@ export const searchApi = {
 };
 
 export const cartApi = {
+  quote: (items: CartItemCreate[]) => bff.post<Cart>("/cart/quote/", { items }),
   get: () => bff.get<Cart>("/cart/"),
   add: (data: CartItemCreate) => bff.post<Cart>("/cart/items/", data),
   update: (itemId: number, quantity: number) => bff.patch<Cart>(`/cart/items/${itemId}/`, { quantity }),

@@ -44,7 +44,7 @@ export function ProductCard({ product, priority = false }: { product: ProductLis
             {product.title}
           </Link>
         </h3>
-        <Price basePrice={product.base_price} finalPrice={product.final_price} discountPercent={product.discount_percent} size="sm" />
+        <Price basePrice={product.base_price} finalPrice={product.final_price} normalPrice={product.normal_price} discountPercent={product.discount_percent} size="sm" />
       </div>
     </article>
   );

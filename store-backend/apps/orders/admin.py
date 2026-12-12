@@ -30,8 +30,13 @@ class OrderItemInline(admin.TabularInline):
         "discount_percent",
         "final_unit_price",
         "line_total",
+        "campaign_title",
     ]
     readonly_fields = fields
+
+    @admin.display(description="کمپین")
+    def campaign_title(self, obj):
+        return obj.campaign["title"] if obj.campaign else None
 
     def has_add_permission(self, request, obj=None) -> bool:
         return False

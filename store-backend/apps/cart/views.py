@@ -52,3 +52,14 @@ class CartMergeView(_CartBase):
         serializer = CartMergeSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         return self.respond(services.merge_items(request.user, serializer.validated_data["items"]))
+
+
+class CartQuoteView(_CartBase):
+    permission_classes = [permissions.AllowAny]
+    authentication_classes = []
+
+    @extend_schema(tags=["cart"], request=CartMergeSerializer, responses=CartSerializer)
+    def post(self, request):
+        serializer = CartMergeSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        return self.respond(services.quote_cart(serializer.validated_data["items"]))

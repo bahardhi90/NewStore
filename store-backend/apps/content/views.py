@@ -1,13 +1,18 @@
+from math import floor
+
 from django.conf import settings
 from django.core.cache import cache
+from django.db.models import F, Min, Q
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
 from drf_spectacular.utils import extend_schema
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.catalog.cache import HOME_KEY
-from apps.catalog.models import Category, Collection
-from apps.catalog.serializers import CategorySerializer, CollectionSerializer, ProductListSerializer
+from apps.catalog.campaign_pricing import active_campaigns
+from apps.catalog.models import Campaign, Category, Collection
+from apps.catalog.serializers import CampaignSerializer, CategorySerializer, CollectionSerializer, ProductListSerializer
 from apps.catalog.views import product_list_queryset
 
 from .models import Banner, Page, SiteSettings
@@ -38,13 +43,23 @@ class HomeView(APIView):
     def get(self, request):
         data = cache.get(HOME_KEY)
         if data is None:
-            data = self._build(request)
-            cache.set(HOME_KEY, data, settings.HOME_CACHE_SECONDS)
+            now = timezone.now()
+            campaigns = list(active_campaigns(now))
+            upcoming = Campaign.objects.filter(is_active=True, start_at__gt=now).aggregate(start=Min("start_at"))
+            transitions = [campaign.end_at for campaign in campaigns]
+            if upcoming["start"]:
+                transitions.append(upcoming["start"])
+            data = self._build(request, now, campaigns)
+            timeout = settings.HOME_CACHE_SECONDS
+            if transitions:
+                timeout = min(timeout, floor((min(transitions) - timezone.now()).total_seconds()))
+            if timeout > 0:
+                cache.set(HOME_KEY, data, timeout)
         return Response(data)
 
-    def _build(self, request) -> dict:
+    def _build(self, request, now, campaigns) -> dict:
         ctx = {"request": request}
-        products = product_list_queryset()
+        products = product_list_queryset(at=now)
         collection = Collection.objects.filter(is_active=True).order_by("-is_featured", "order", "-created_at").first()
         highlight = None
         if collection is not None:
@@ -57,12 +72,14 @@ class HomeView(APIView):
                 ).data,
             }
         return {
+            **({"active_campaigns": CampaignSerializer(campaigns, many=True, context=ctx).data} if campaigns else {}),
             "banners": BannerSerializer(Banner.objects.filter(is_active=True), many=True, context=ctx).data,
             "categories": CategorySerializer(
                 Category.objects.filter(is_active=True, parent__isnull=True), many=True, context=ctx
             ).data,
             "on_sale": ProductListSerializer(
-                products.filter(discount_percent__gt=0).order_by("-discount_percent", "-created_at")[:HOME_PRODUCTS],
+                products.filter(Q(discount_percent__gt=0) | Q(effective_price__lt=F("final_price")))
+                .order_by("-effective_discount", "-created_at")[:HOME_PRODUCTS],
                 many=True,
                 context=ctx,
             ).data,

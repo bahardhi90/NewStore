@@ -1,3 +1,4 @@
+from itertools import batched
 from uuid import uuid4
 
 from django import forms
@@ -8,7 +9,9 @@ from django.http import HttpResponseRedirect
 from django.urls import reverse
 from django.utils.html import format_html
 
-from .models import Category, Collection, Product, ProductImage, Variant
+from .cache import invalidate_catalog_cache
+from .filters import active_category_descendants
+from .models import Campaign, CampaignProduct, CampaignType, Category, Collection, Product, ProductImage, Variant
 
 
 def duplicate_title_error(title, product_id):
@@ -197,3 +200,71 @@ class VariantAdmin(admin.ModelAdmin):
     list_editable = ["stock"]
     search_fields = ["sku", "product__title"]
     list_select_related = ["product"]
+
+
+@admin.register(CampaignType)
+class CampaignTypeAdmin(admin.ModelAdmin):
+    list_display = ["name", "slug"]
+    search_fields = ["name", "slug"]
+
+    def get_readonly_fields(self, request, obj=None):
+        return ["slug"] if obj else []
+
+
+class CampaignProductInline(admin.TabularInline):
+    model = CampaignProduct
+    autocomplete_fields = ["product"]
+    extra = 0
+
+
+class CampaignAdminForm(forms.ModelForm):
+    class Meta:
+        model = Campaign
+        fields = "__all__"
+
+
+class CampaignBulkAdminForm(CampaignAdminForm):
+    bulk_all_products = forms.BooleanField(
+        label="افزودن همه محصولات فعال",
+        help_text="با انتخاب این گزینه، فیلتر دسته‌بندی اعمال نمی‌شوند.",
+        required=False,
+    )
+    bulk_category = forms.ModelMultipleChoiceField(
+        widget=admin.widgets.FilteredSelectMultiple("دسته‌بندی‌ها", is_stacked=False),
+        queryset=Category.objects.filter(is_active=True),
+        label="افزودن محصولات دسته‌بندی",
+        required=False,
+    )
+
+
+@admin.register(Campaign)
+class CampaignAdmin(admin.ModelAdmin):
+    form = CampaignAdminForm
+    inlines = [CampaignProductInline]
+    list_display = ["title", "type", "priority", "start_at", "end_at", "is_active"]
+    list_filter = ["type", "is_active"]
+    search_fields = ["title", "slug"]
+    prepopulated_fields = {"slug": ("title",)}
+
+    def get_form(self, request, obj=None, **kwargs):
+        if request.user.has_perm("catalog.add_campaignproduct"):
+            kwargs["form"] = CampaignBulkAdminForm
+        return super().get_form(request, obj, **kwargs)
+
+    def save_related(self, request, form, formsets, change) -> None:
+        super().save_related(request, form, formsets, change)
+        if not request.user.has_perm("catalog.add_campaignproduct"):
+            return
+        all_products = form.cleaned_data.get("bulk_all_products")
+        categories = form.cleaned_data.get("bulk_category")
+        if not (all_products or categories):
+            return
+        products = Product.objects.filter(is_active=True).exclude(campaigns=form.instance)
+        if not all_products:
+            products = products.filter(category_id__in=active_category_descendants(c.pk for c in categories))
+        for batch in batched(products.order_by("pk").values_list("pk", flat=True).iterator(chunk_size=500), 500):
+            CampaignProduct.objects.bulk_create(
+                [CampaignProduct(campaign=form.instance, product_id=pk) for pk in batch],
+                ignore_conflicts=True,
+            )
+        transaction.on_commit(invalidate_catalog_cache)

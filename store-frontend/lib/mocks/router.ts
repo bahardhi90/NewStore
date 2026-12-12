@@ -160,8 +160,7 @@ function userFromToken(token: string | null): User | null {
   return db.users.find((u) => u.id === Number(match[1])) ?? null;
 }
 
-function buildCart(userId: number, warnings: string[] = []): Cart {
-  const lines = db.carts.get(userId) ?? [];
+function buildCart(userId: number, warnings: string[] = [], lines = db.carts.get(userId) ?? []): Cart {
   const items: CartItem[] = [];
   let subtotal = 0;
   let total = 0;
@@ -330,6 +329,13 @@ export function handleMock(method: string, rawPath: string, query: URLSearchPara
   }
   if (m === "POST" && path === "/auth/logout/") return ok(null, 204);
 
+  if (m === "POST" && path === "/cart/quote/") {
+    const lines = (Array.isArray(b.items) ? b.items : []).map(({ variant_id, quantity }) => ({
+      id: Number(variant_id), variant_id: Number(variant_id), quantity: Number(quantity),
+    }));
+    return ok(buildCart(0, [], lines));
+  }
+
   // ---------- everything below needs a user (except payment verify)
   if (m === "GET" && path === "/payments/verify/") {
     const payment = db.payments.find((p) => p.authority === query.get("Authority"));
@@ -481,6 +487,9 @@ export function handleMock(method: string, rawPath: string, query: URLSearchPara
     const problems = cart.items.filter((i) => i.warning).map((i) => `«${i.product.title}»: ${i.warning}`);
     if (problems.length) return err(409, "out_of_stock", "موجودی کافی نیست.", { items: problems });
     const shippingCost = method.free_over !== null && method.free_over !== undefined && cart.total >= method.free_over ? 0 : method.cost;
+    if (b.expected_total !== undefined && Number(b.expected_total) !== cart.total + shippingCost) {
+      return err(409, "cart_price_changed", "مبلغ سفارش تغییر کرد. مبلغ جدید را بررسی کنید.");
+    }
     const items: OrderItem[] = cart.items.map((i) => ({
       id: nextId(),
       product_slug: i.product.slug,

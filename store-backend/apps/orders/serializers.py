@@ -29,6 +29,7 @@ class OrderItemSerializer(serializers.ModelSerializer):
             "discount_percent",
             "final_unit_price",
             "line_total",
+            "campaign",
         ]
 
     def get_image(self, obj: OrderItem) -> str | None:
@@ -87,6 +88,7 @@ class OrderSerializer(serializers.ModelSerializer):
 class OrderCreateSerializer(serializers.Serializer):
     address_id = serializers.IntegerField(min_value=1)
     shipping_method_id = serializers.IntegerField(min_value=1)
+    expected_total = serializers.IntegerField(min_value=0, required=False)
     note = serializers.CharField(max_length=500, required=False, allow_blank=True, default="")
 
 
