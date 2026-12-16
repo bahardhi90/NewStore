@@ -180,6 +180,10 @@ CELERY_TASK_IGNORE_RESULT = True
 CELERY_TIMEZONE = TIME_ZONE
 CELERY_BEAT_SCHEDULER = "django_celery_beat.schedulers:DatabaseScheduler"
 CELERY_BEAT_SCHEDULE = {
+    "reconcile-torobpay": {
+        "task": "apps.payments.tasks.reconcile_torobpay",
+        "schedule": 60.0,
+    },
     "cancel-expired-orders": {
         "task": "apps.orders.tasks.cancel_expired_orders",
         "schedule": 60.0,

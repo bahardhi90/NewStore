@@ -1,9 +1,10 @@
 from ..models import PaymentMethod
-from .base import GatewayError, PaymentGateway, StartResult, VerifyResult
+from .base import GatewayError, PaymentPending, PaymentGateway, StartResult, VerifyResult
 from .digipay import DigipayGateway
 from .fake import FakeGateway
 from .sep import SepGateway
 from .snapppay import SnappPayGateway
+from .torobpay import TorobPayGateway
 from .zarinpal import ZarinpalGateway
 
 GATEWAYS: dict[str, type[PaymentGateway]] = {
@@ -11,6 +12,7 @@ GATEWAYS: dict[str, type[PaymentGateway]] = {
     FakeGateway.name: FakeGateway,
     SepGateway.name: SepGateway,
     SnappPayGateway.name: SnappPayGateway,
+    TorobPayGateway.name: TorobPayGateway,
     ZarinpalGateway.name: ZarinpalGateway,
 }
 
@@ -24,4 +26,4 @@ def get_gateway(name: str) -> PaymentGateway:
     return gateway_class(PaymentMethod.objects.filter(code=name).first() or PaymentMethod(code=name))
 
 
-__all__ = ["GatewayError", "PaymentGateway", "StartResult", "VerifyResult", "get_gateway"]
+__all__ = ["GatewayError", "PaymentGateway", "PaymentPending", "StartResult", "VerifyResult", "get_gateway"]

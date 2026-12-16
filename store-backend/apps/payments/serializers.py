@@ -9,6 +9,10 @@ class PaymentMethodSerializer(serializers.ModelSerializer):
         fields = ["code", "title", "description", "logo", "min_amount", "max_amount"]
 
 
+class PaymentMethodsQuerySerializer(serializers.Serializer):
+    amount = serializers.IntegerField(min_value=1, max_value=2_147_483_647, required=False)
+
+
 class PaymentStartSerializer(serializers.Serializer):
     order_id = serializers.IntegerField(min_value=1)
     method = serializers.CharField(max_length=30, required=False)

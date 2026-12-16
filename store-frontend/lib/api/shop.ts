@@ -56,7 +56,7 @@ export const cartApi = {
 export const checkoutApi = {
   shippingMethods: () => bff.get<ShippingMethod[]>("/shipping-methods/"),
   createOrder: (data: OrderCreate) => bff.post<Order>("/orders/", data),
-  paymentMethods: () => bff.get<PaymentMethod[]>("/payments/methods/"),
+  paymentMethods: (amount: number) => bff.get<PaymentMethod[]>("/payments/methods/", { amount }),
   startPayment: (orderId: number, method?: string) => bff.post<PaymentStartResponse>("/payments/start/", { order_id: orderId, method }),
   verifyPayment: (authority: string, status: string, trackingCode?: string | null, type?: string | null) =>
     bff.get<PaymentVerifyResponse>("/payments/verify/", {

@@ -51,8 +51,8 @@ class PaymentMethodAdmin(admin.ModelAdmin):
             return [
                 (None, {"fields": general}),
                 ("اطلاعات اتصال به درگاه", {
-                    "fields": ("username", "password", "client_id", "client_secret", "sandbox", "api_url"),
-                    "description": "تنظیمات ترب‌پی قابل ذخیره است. فعال‌سازی پس از اتصال درگاه انجام می‌شود.",
+                    "fields": ("client_id", "client_secret", "username", "password", "category", "sandbox", "api_url"),
+                    "description": "کد پذیرنده را در Client ID و کلید را در Client Secret وارد کنید.",
                 }),
             ]
         elif obj and obj.code == PaymentCode.DIGIPAY:

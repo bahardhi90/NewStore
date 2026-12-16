@@ -11,6 +11,10 @@ class GatewayError(Exception):
     """Network error or unexpected response from the gateway."""
 
 
+class PaymentPending(GatewayError):
+    """The provider has not confirmed a terminal payment state."""
+
+
 @dataclass
 class StartResult:
     authority: str

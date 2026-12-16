@@ -378,6 +378,11 @@ paths:
       tags: [payments]
       summary: Payment methods the admin has enabled
       operationId: listPaymentMethods
+      parameters:
+        - name: amount
+          in: query
+          description: Checkout total in toman for TorobPay eligibility
+          schema: { type: integer, minimum: 1, maximum: 2147483647 }
       responses:
         "200":
           description: Available payment methods, in display order

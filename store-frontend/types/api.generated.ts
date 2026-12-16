@@ -1628,7 +1628,10 @@ export interface operations {
     };
     listPaymentMethods: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Checkout total in toman for TorobPay eligibility */
+                amount?: number;
+            };
             header?: never;
             path?: never;
             cookie?: never;

@@ -120,24 +120,127 @@ def test_admin_pages_open_and_show_the_right_fields(admin_client, code):
     assert (b'name="terminal_id"' in page.content) == (code == "sep")
 
 
-def test_torobpay_settings_can_be_saved_but_gateway_stays_unavailable(
-    api_client, auth_client, variant, address, shipping
-):
+def test_torobpay_admin_can_enable_configured_gateway():
     method = PaymentMethod.objects.get(code=PaymentCode.TOROBPAY)
-    data = {"code": method.code, "title": method.title, "order": method.order, **CREDENTIALS}
-    form = PaymentMethodForm(data, instance=method)
+    data = {"code": method.code, "title": method.title, "order": method.order, "is_active": True}
+    assert not PaymentMethodForm(data, instance=method).is_valid()
+    assert not PaymentMethodForm({**data, **CREDENTIALS, "sandbox": True}, instance=method).is_valid()
+    form = PaymentMethodForm({**data, **CREDENTIALS}, instance=method)
     assert form.is_valid(), form.errors
-    form.save()
+    assert form.save().is_active
 
-    activation = PaymentMethodForm({**data, "is_active": True}, instance=method)
-    assert not activation.is_valid()
-    assert activation.non_field_errors()
 
+def test_torobpay_checkout_requires_provider_eligibility(api_client, auth_client, variant, address, shipping):
     enable("torobpay")
     assert "torobpay" not in {item["code"] for item in api_client.get("/api/payments/methods/").json()}
     order = checkout(auth_client, variant, address, shipping).json()
-    assert start(auth_client, order["id"], "torobpay").json()["code"] == "payment_method_unavailable"
+    not_eligible = json_response({"successful": True, "response": {"eligible": False}})
+    with (
+        mock.patch("httpx.post", return_value=token_response()),
+        mock.patch("httpx.request", return_value=not_eligible) as request,
+    ):
+        response = api_client.get("/api/payments/methods/", {"amount": order["total"]})
+        assert "torobpay" not in {item["code"] for item in response.json()}
+        assert start(auth_client, order["id"], "torobpay").json()["code"] == "payment_method_unavailable"
+    assert request.call_args.kwargs["params"] == {"amount": order["total"] * 10}
     assert not Payment.objects.exists()
+
+
+@pytest.mark.parametrize("outcome", ["success", "amount_mismatch", "already_settled", "settle_retry", "reconciled", "still_pending", "reverted"])
+def test_torobpay_payment(auth_client, api_client, variant, address, shipping, outcome):
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    from apps.payments.tasks import reconcile_torobpay
+
+    enable("torobpay")
+    order = checkout(auth_client, variant, address, shipping).json()
+    authority = ""
+    provider_status = "PENDING"
+    settling = False
+
+    def ok(**fields):
+        return json_response({"successful": True, "response": fields})
+
+    def provider(method, url, **kwargs):
+        nonlocal authority, provider_status, settling
+        assert kwargs["headers"]["Authorization"] == "Bearer tok"
+        if url.endswith("/eligible"):
+            assert method == "GET"
+            assert kwargs["params"] == {"amount": order["total"] * 10}
+            return ok(eligible=True)
+        if url.endswith("/payment/v1/token"):
+            data = kwargs["json"]
+            authority = data["transactionId"]
+            assert data["amount"] == order["total"] * 10
+            assert data["returnURL"].endswith(f"?authority={authority}")
+            assert data["paymentMethodTypeDto"] == "ONLINE_CREDIT"
+            assert data["postalCode"] == address.postal_code
+            assert data["cartList"][0]["cartItems"][0]["amount"] == order["items"][0]["final_unit_price"] * 10
+            assert data["cartList"][0]["totalAmount"] == order["total"] * 10
+            return ok(paymentToken="private-payment-token", paymentPageUrl="https://torobpay.test/pay")
+        if url.endswith("/status"):
+            assert kwargs["params"] == {"paymentToken": "private-payment-token"}
+            amount = order["total"] * 10
+            return ok(transactionId=authority, status=provider_status, amount=amount - (10 if outcome == "amount_mismatch" else 0))
+        assert kwargs["json"] == {"paymentToken": "private-payment-token"}
+        if url.endswith("/verify"):
+            assert provider_status == "PENDING"
+            if outcome == "still_pending":
+                return json_response({"successful": False, "error": {"code": 1053}}, status=400)
+            provider_status = "VERIFY"
+            return ok(transactionId=authority)
+        assert url.endswith("/settle") and provider_status == "VERIFY"
+        if outcome == "settle_retry" and not settling:
+            settling = True
+            raise httpx.ReadTimeout("settlement response timed out")
+        provider_status = "SETTLE"
+        return ok(transactionId=authority)
+
+    with mock.patch("httpx.post", return_value=token_response()) as login, mock.patch("httpx.request", side_effect=provider):
+        response = api_client.get("/api/payments/methods/", {"amount": order["total"]})
+        assert "torobpay" in {item["code"] for item in response.json()}
+        started = start(auth_client, order["id"], "torobpay")
+        assert started.status_code == 200 and started.json()["redirect_url"] == "https://torobpay.test/pay"
+        assert start(auth_client, order["id"], "torobpay").json() == started.json()
+        assert login.call_args.kwargs["auth"] == ("cid", "csecret")
+        assert login.call_args.kwargs["json"] == {"username": "shop", "password": "secret"}
+        payment = Payment.objects.get(pk=started.json()["payment_id"])
+
+        if outcome == "already_settled":
+            provider_status = "SETTLE"
+        if outcome == "reverted":
+            provider_status = "REVERT"
+        if outcome == "reconciled":
+            Payment.objects.filter(pk=payment.pk).update(updated_at=timezone.now() - timedelta(minutes=2))
+            reconcile_torobpay()
+
+        verification = f"/api/payments/verify/?Authority={authority}&Status={'NOK' if outcome == 'reconciled' else 'OK'}"
+        result = api_client.get(verification)
+        if outcome in ("still_pending", "reverted"):
+            assert Order.objects.get(pk=order["id"]).status == OrderStatus.PENDING
+            payment.refresh_from_db()
+            if outcome == "still_pending":
+                assert result.status_code == 409 and payment.status == PaymentStatus.INITIATED
+            else:
+                assert result.json()["status"] == "failed" and payment.status == PaymentStatus.FAILED
+            return
+        if outcome in ("amount_mismatch", "settle_retry"):
+            assert result.status_code == 502
+            payment.refresh_from_db()
+            assert payment.status == PaymentStatus.INITIATED
+            assert Order.objects.get(pk=order["id"]).status == OrderStatus.PENDING
+            if outcome == "amount_mismatch":
+                return
+            result = api_client.get(verification)
+
+        assert result.json()["status"] == "success"
+        assert result.json()["amount"] == order["total"]
+        assert Order.objects.get(pk=order["id"]).status == OrderStatus.PAID
+        with mock.patch("httpx.request") as request:
+            assert api_client.get(verification).json() == result.json()
+            request.assert_not_called()
 
 
 @pytest.mark.parametrize("terminal_id", [None, 0])
