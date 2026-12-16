@@ -24,7 +24,7 @@ export default async function HomePage() {
   const [home, site] = await Promise.all([loadHome(), getSiteSettings()]);
 
   return (
-    <HomeSwiper withAnnouncement={Boolean(site.announcement_text)}>
+    <HomeSwiper withAnnouncement={Boolean(site.announcement_text || home.active_campaigns?.length)}>
       {home.banners.map((banner, i) => (
         <BannerSlide key={banner.id} banner={banner} priority={i === 0} />
       ))}

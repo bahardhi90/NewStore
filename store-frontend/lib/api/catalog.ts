@@ -8,6 +8,7 @@ import { M } from "@/constants/messages";
 import { uniqueFilterOptions } from "@/lib/filter-options";
 import { ServerApiError, serverGet } from "@/lib/server/backend";
 import type {
+  Campaign,
   CampaignDetail,
   Category,
   Collection,
@@ -71,6 +72,7 @@ export async function getPage(slug: Page["slug"]): Promise<Page> {
 }
 
 export const getHome = () => serverGet<Home>("/home/", undefined, REVALIDATE.home);
+export const getCampaigns = (revalidate = 0) => serverGet<Campaign[]>("/campaigns/", undefined, revalidate);
 export const getCampaign = (slug: string, page: number, pageSize: number) =>
   nullOn404(() => serverGet<CampaignDetail>(
     `/campaigns/${encodeURIComponent(slug)}/`, toSearch({ page, page_size: pageSize }), 0,

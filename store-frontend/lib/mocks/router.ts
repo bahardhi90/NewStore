@@ -230,6 +230,7 @@ export function handleMock(method: string, rawPath: string, query: URLSearchPara
 
   // ---------- catalog
   if (m === "GET" && path === "/categories/") return ok(categories);
+  if (m === "GET" && path === "/campaigns/") return ok([]);
   if (m === "GET" && path === "/collections/") return ok(collections);
   if (m === "GET" && parts[0] === "collections" && parts.length === 2) {
     const collection = collections.find((c) => c.slug === decodeURIComponent(parts[1]));
