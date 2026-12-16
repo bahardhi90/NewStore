@@ -47,6 +47,14 @@ class PaymentMethodAdmin(admin.ModelAdmin):
             connection = ("merchant_id", "sandbox")
         elif obj and obj.code == PaymentCode.SEP:
             connection = ("terminal_id",)
+        elif obj and obj.code == PaymentCode.TOROBPAY:
+            return [
+                (None, {"fields": general}),
+                ("اطلاعات اتصال به درگاه", {
+                    "fields": ("username", "password", "client_id", "client_secret", "sandbox", "api_url"),
+                    "description": "تنظیمات ترب‌پی قابل ذخیره است. فعال‌سازی پس از اتصال درگاه انجام می‌شود.",
+                }),
+            ]
         elif obj and obj.code == PaymentCode.DIGIPAY:
             connection = ("username", "password", "client_id", "client_secret", "category", "sandbox", "api_url")
         elif obj and obj.code == PaymentCode.SNAPPPAY:
