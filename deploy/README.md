@@ -184,3 +184,32 @@ Copy backups off the server from time to time. The uploaded images are in the Do
 | Restart everything | `docker compose restart` |
 | Change admin password | `docker compose exec web python manage.py changepassword 09124077041` |
 | Stop | `docker compose down` (data is kept) |
+
+## Campaign release
+
+### Pricing and stock
+
+- An enabled campaign applies from its start time through the instant before its end time. Admin uses Asia/Tehran and the API sends timezone-aware timestamps.
+- Eligibility requires an active product, campaign membership and enough remaining campaign quota for the requested product quantity. A cart combines quantities across product variants for this check.
+- Violet's overlap rule selects the highest priority and then the smallest campaign ID. An explicit special price replaces the percentage rule and is capped at the normal sell price. Otherwise a nonzero product extra percentage replaces the campaign percentage. The selected percentage applies to the already-discounted sell price and rounds down to the nearest 1,000 Toman. With zero percent the normal sell price is kept exactly. The target store has no coupon calculation today.
+- Checkout holds cart, variant and product locks while pricing and creating order lines. Quantity limits count all orders that reserved the campaign, including cancelled and expired orders, matching Violet. Physical stock follows the existing release and late-payment workflow. If a quota is unavailable, the next eligible campaign or the normal price applies. The storefront submits the displayed payable total. A changed total returns HTTP 409 with the cart available for review.
+- Shipping uses the discounted items total. Payments use the persisted order total. A zero-total campaign order completes without a payment gateway. The order line retains its final unit price and a snapshot of its campaign slug, title, type and prior sell price.
+- The homepage uses the existing configured Django cache lifetime, shortened at scheduled campaign transitions. Admin edits and quota reservations invalidate it after commit. Next.js retains its existing 60-second catalog and homepage revalidation. Campaign detail and cart quotes fetch current data. An already-open campaign detail hides the offer grid at expiry.
+
+### Before rollout
+
+1. Rehearse on isolated PostgreSQL with the same major version, a fake payment provider and sanitized representative records. Confirm backup restoration, migration duration and locks with an order-item table comparable to production. Run the backend suite against PostgreSQL as well as SQLite. The campaign concurrency test requires PostgreSQL.
+2. Use a staging admin account with campaign/type permissions, relevant campaign-product permissions and product view permission for the autocomplete. Create and rename a custom type, add a product manually, save with category selection and repeat with **افزودن همه محصولات فعال**. Confirm that existing overrides survive and that inactive products are skipped. This store has categories and collections. It has no brand model.
+3. Enable a staging campaign and verify the landing page, product grid, cart and order line. Complete a fake payment and compare its amount against the order total. Verify the campaign expires, the cart reprices, and old orders and payments retain their amounts.
+
+### Deployment after production approval
+
+1. Record the deployed backend and frontend revisions, take a PostgreSQL backup and retain the media backup. Review `migrate --plan` and the order migration SQL against the reviewed release. Confirm there are no long-running database transactions and set a short lock timeout for the migration session. Run during a low-traffic window.
+2. Run the new backend image's migrations once before switching application traffic or starting other processes with that image. Create the catalog tables, immutable-slug type records and nullable order-item metadata. PostgreSQL takes a table lock when adding the order-item columns and scans the table to validate the foreign key and build its index. The migration has no order-item backfill. Estimate the lock duration on staging and abort the rollout if the migration exceeds the approved maintenance window.
+3. Verify that only the eight campaign type records were seeded and that the campaign list is empty. Switch the backend and workers, then the frontend. Verify storefront and catalog prices, admin permissions, checkout totals and the existing payment callback with the agreed non-destructive production checks. Enable a campaign only after its products, schedule and prices are reviewed.
+
+### Disable or roll back
+
+1. Clear **فعال** on the affected campaigns and save. This stops eligibility for subsequent checkout transactions and invalidates the Django homepage cache. Verify the campaign detail returns 404, a saved cart reprices, and cached storefront content refreshes. If an immediate public refresh is required, invalidate the frontend cache using the deployment's cache controls or recycle its instances.
+2. For code rollback, redeploy the previous app and worker images with the additive schema still installed. Roll back the frontend with the backend. Leave campaign tables and order-item snapshot columns in place. Existing order and payment totals, stock reservations, and callback processing use their recorded amounts. A later redeploy can read campaign metadata from those same order lines.
+3. Avoid reversing the campaign migrations after any campaign orders exist. Schema reversal would remove attribution. Restoring a pre-release database would also discard subsequent customer and payment activity.

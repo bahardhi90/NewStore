@@ -1,16 +1,22 @@
 from django.conf import settings
 from django.core.cache import cache
 from django.db.models import Max, Min, Prefetch, QuerySet
+from django.shortcuts import get_object_or_404
+from django.utils import timezone
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, extend_schema, extend_schema_view
-from rest_framework import filters, viewsets
+from rest_framework import filters, serializers, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
 
+from apps.core.pagination import StandardPagination
+
 from .cache import CATEGORIES_KEY
+from .campaign_pricing import active_campaigns, eligible_entries, with_campaign_price
 from .filters import ProductBaseFilter, ProductFilter, sort_sizes
-from .models import Category, Collection, Product, ProductImage, Variant, normalize_size
+from .models import Campaign, Category, Collection, Product, ProductImage, Variant, normalize_size
 from .serializers import (
+    CampaignSerializer,
     CategorySerializer,
     CollectionSerializer,
     ProductDetailSerializer,
@@ -20,15 +26,15 @@ from .serializers import (
 
 ORDERING_MAP = {
     "newest": ["-created_at", "-id"],
-    "price": ["final_price", "-id"],
-    "-price": ["-final_price", "-id"],
-    "-discount_percent": ["-discount_percent", "-created_at"],
+    "price": ["effective_price", "-id"],
+    "-price": ["-effective_price", "-id"],
+    "-discount_percent": ["-effective_discount", "-created_at"],
     "popular": ["-sales_count", "-created_at"],
 }
 
 
-def product_list_queryset() -> QuerySet[Product]:
-    return Product.objects.filter(is_active=True).prefetch_related(
+def product_list_queryset(*, at=None) -> QuerySet[Product]:
+    return with_campaign_price(Product.objects.filter(is_active=True), at=at).prefetch_related(
         Prefetch("images", queryset=ProductImage.objects.order_by("order", "id"))
     )
 
@@ -82,7 +88,7 @@ class ProductViewSet(viewsets.ReadOnlyModelViewSet):
     def get_queryset(self) -> QuerySet[Product]:
         if self.action == "retrieve":
             return (
-                Product.objects.filter(is_active=True)
+                with_campaign_price(Product.objects.filter(is_active=True))
                 .select_related("category")
                 .prefetch_related(
                     Prefetch("images", queryset=ProductImage.objects.order_by("order", "id")),
@@ -108,7 +114,7 @@ class ProductViewSet(viewsets.ReadOnlyModelViewSet):
     )
     @action(detail=False, methods=["get"], url_path="filters", filterset_class=None, pagination_class=None)
     def filter_options(self, request):
-        base = Product.objects.filter(is_active=True)
+        base = with_campaign_price(Product.objects.filter(is_active=True))
         base = ProductBaseFilter(request.query_params, queryset=base).qs
         search = request.query_params.get("search")
         if search:
@@ -123,7 +129,7 @@ class ProductViewSet(viewsets.ReadOnlyModelViewSet):
             name = " ".join(name.split())
             if name:
                 colors_seen.setdefault(name, hex_code or None)
-        prices = Product.objects.filter(id__in=product_ids).aggregate(min=Min("final_price"), max=Max("final_price"))
+        prices = base.aggregate(min=Min("effective_price"), max=Max("effective_price"))
         data = {
             "sizes": sizes,
             "colors": [{"name": n, "hex": h} for n, h in colors_seen.items()],
@@ -131,3 +137,41 @@ class ProductViewSet(viewsets.ReadOnlyModelViewSet):
             "max_price": prices["max"],
         }
         return Response(data)
+
+
+class CampaignDetailResponse(serializers.Serializer):
+    campaign = CampaignSerializer()
+    count = serializers.IntegerField()
+    next = serializers.URLField(allow_null=True)
+    previous = serializers.URLField(allow_null=True)
+    results = ProductListSerializer(many=True)
+
+
+@extend_schema(tags=["catalog"])
+class CampaignViewSet(viewsets.ReadOnlyModelViewSet):
+    serializer_class = CampaignSerializer
+    queryset = Campaign.objects.none()
+    pagination_class = None
+    lookup_field = "slug"
+    lookup_value_regex = r"[^/]+"
+
+    def get_queryset(self):
+        return active_campaigns(timezone.now())
+
+    @extend_schema(
+        responses=CampaignDetailResponse,
+        parameters=[OpenApiParameter("page", int), OpenApiParameter("page_size", int)],
+    )
+    def retrieve(self, request, *args, **kwargs):
+        now = timezone.now()
+        campaign = get_object_or_404(active_campaigns(now), slug=kwargs["slug"])
+        entries = eligible_entries(now).filter(campaign=campaign)
+        products = product_list_queryset(at=now).filter(campaign_entries__in=entries)
+        products = products.order_by("campaign_entries__order", "pk")
+        paginator = StandardPagination()
+        page = paginator.paginate_queryset(products, request, view=self)
+        response = paginator.get_paginated_response(
+            ProductListSerializer(page, many=True, context=self.get_serializer_context()).data
+        )
+        response.data["campaign"] = self.get_serializer(campaign).data
+        return response

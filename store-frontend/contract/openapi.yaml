@@ -76,6 +76,35 @@ paths:
               schema: { $ref: "#/components/schemas/Collection" }
         "404": { $ref: "#/components/responses/NotFound" }
 
+  /campaigns/:
+    get:
+      tags: [catalog]
+      operationId: listCampaigns
+      responses:
+        "200":
+          description: Campaigns active in the current time window, in priority order
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Campaign" }
+
+  /campaigns/{slug}/:
+    get:
+      tags: [catalog]
+      operationId: getCampaign
+      parameters:
+        - $ref: "#/components/parameters/Slug"
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          description: Campaign metadata and a page of eligible products at their current catalog prices
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CampaignDetail" }
+        "404": { $ref: "#/components/responses/NotFound" }
+
   /products/:
     get:
       tags: [catalog]
@@ -84,7 +113,7 @@ paths:
       parameters:
         - { name: category, in: query, schema: { type: string }, description: Category slug (includes child categories) }
         - { name: collection, in: query, schema: { type: string }, description: Collection slug }
-        - { name: on_sale, in: query, schema: { type: boolean }, description: "true = only discount_percent > 0" }
+        - { name: on_sale, in: query, schema: { type: boolean }, description: Include products with a normal or campaign discount }
         - { name: search, in: query, schema: { type: string }, description: Search in title and description }
         - name: size
           in: query
@@ -254,6 +283,30 @@ paths:
               schema: { $ref: "#/components/schemas/Cart" }
         "404": { $ref: "#/components/responses/NotFound" }
 
+  /cart/quote/:
+    post:
+      tags: [cart]
+      operationId: quoteCart
+      summary: Reprice a guest cart without saving it
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [items]
+              properties:
+                items:
+                  type: array
+                  maxItems: 50
+                  items: { $ref: "#/components/schemas/CartItemCreate" }
+      responses:
+        "200":
+          description: Cart quote with id 0 and variant IDs as line IDs
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Cart" }
+
   /cart/merge/:
     post:
       tags: [cart]
@@ -313,7 +366,11 @@ paths:
               schema: { $ref: "#/components/schemas/Order" }
         "400": { $ref: "#/components/responses/ValidationError" }
         "401": { $ref: "#/components/responses/Unauthorized" }
-        "409": { $ref: "#/components/responses/OutOfStock" }
+        "409":
+          description: Stock unavailable or expected total changed before checkout
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
 
   # --------------------------------------------------------------- payments
   /payments/methods/:
@@ -720,6 +777,33 @@ components:
         banner: { type: string, format: uri }
         banner_mobile: { type: string, format: uri, nullable: true }
 
+    Campaign:
+      type: object
+      required: [id, title, slug, type, description, banner_desktop, banner_mobile, background_color, text_color, accent_color, start_at, end_at, priority, discount_percent]
+      properties:
+        id: { type: integer }
+        title: { type: string }
+        slug: { type: string }
+        type: { type: string, description: Stable slug of an admin-managed campaign type }
+        description: { type: string }
+        banner_desktop: { type: string, format: uri, nullable: true }
+        banner_mobile: { type: string, format: uri, nullable: true }
+        background_color: { type: string }
+        text_color: { type: string }
+        accent_color: { type: string }
+        start_at: { type: string, format: date-time }
+        end_at: { type: string, format: date-time }
+        priority: { type: integer }
+        discount_percent: { type: integer, minimum: 0, maximum: 100 }
+
+    CampaignDetail:
+      allOf:
+        - $ref: "#/components/schemas/PaginatedProductList"
+        - type: object
+          required: [campaign]
+          properties:
+            campaign: { $ref: "#/components/schemas/Campaign" }
+
     ProductListItem:
       type: object
       required: [id, title, slug, image, base_price, discount_percent, final_price]
@@ -730,9 +814,9 @@ components:
         image: { type: string, format: uri, nullable: true, description: First image }
         hover_image: { type: string, format: uri, nullable: true, description: "Second image for the hover effect (optional)" }
         base_price: { type: integer, example: 4500000, description: Toman }
-        discount_percent: { type: integer, minimum: 0, maximum: 90, example: 20 }
-        final_price:
-          { type: integer, example: 3600000, description: "Toman, = base_price * (100 - discount_percent) / 100, rounded down to 1,000" }
+        discount_percent: { type: integer, minimum: 0, maximum: 100, example: 20 }
+        final_price: { type: integer, example: 3600000, description: Current unit price in Toman including any eligible campaign }
+        normal_price: { type: integer, description: Unit price before the campaign discount when a campaign reduces it }
 
     ProductImage:
       type: object
@@ -892,6 +976,7 @@ components:
       type: object
       required: [banners, categories, on_sale, newest]
       properties:
+        active_campaigns: { type: array, items: { $ref: "#/components/schemas/Campaign" } }
         banners: { type: array, items: { $ref: "#/components/schemas/Banner" } }
         categories: { type: array, items: { $ref: "#/components/schemas/Category" } }
         on_sale: { type: array, items: { $ref: "#/components/schemas/ProductListItem" } }
@@ -984,6 +1069,7 @@ components:
       properties:
         address_id: { type: integer }
         shipping_method_id: { type: integer }
+        expected_total: { type: integer, minimum: 0, description: Total confirmed by the customer in Toman }
         note: { type: string, maxLength: 500 }
 
     OrderItem:
@@ -1000,6 +1086,15 @@ components:
         discount_percent: { type: integer }
         final_unit_price: { type: integer }
         line_total: { type: integer }
+        campaign:
+          type: object
+          nullable: true
+          required: [slug, title, type, normal_unit_price]
+          properties:
+            slug: { type: string }
+            title: { type: string }
+            type: { type: string }
+            normal_unit_price: { type: integer }
 
     Order:
       type: object

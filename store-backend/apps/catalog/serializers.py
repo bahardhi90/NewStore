@@ -1,6 +1,6 @@
 from rest_framework import serializers
 
-from .models import Category, Collection, Product, ProductImage, Variant
+from .models import Campaign, Category, Collection, Product, ProductImage, Variant
 
 
 def absolute_url(request, file_field) -> str | None:
@@ -37,12 +37,21 @@ class ProductImageSerializer(serializers.ModelSerializer):
 class ProductListSerializer(serializers.ModelSerializer):
     """Expects `images` to be prefetched (ordered)."""
 
+    final_price = serializers.IntegerField(source="effective_price", read_only=True)
+    discount_percent = serializers.IntegerField(source="effective_discount", read_only=True)
+    normal_price = serializers.IntegerField(source="final_price", read_only=True, required=False)
     image = serializers.SerializerMethodField()
     hover_image = serializers.SerializerMethodField()
 
     class Meta:
         model = Product
-        fields = ["id", "title", "slug", "image", "hover_image", "base_price", "discount_percent", "final_price"]
+        fields = ["id", "title", "slug", "image", "hover_image", "base_price", "discount_percent", "final_price", "normal_price"]
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        if data.get("final_price") == data["normal_price"]:
+            del data["normal_price"]
+        return data
 
     def _image_at(self, obj: Product, index: int) -> str | None:
         images = list(obj.images.all())
@@ -77,3 +86,28 @@ class ProductFilterOptionsSerializer(serializers.Serializer):
     colors = ColorOptionSerializer(many=True)
     min_price = serializers.IntegerField(allow_null=True)
     max_price = serializers.IntegerField(allow_null=True)
+
+
+class CampaignSerializer(serializers.ModelSerializer):
+    type = serializers.CharField(source="type_id", read_only=True)
+    banner_desktop = serializers.ImageField(read_only=True, allow_null=True)
+    banner_mobile = serializers.ImageField(read_only=True, allow_null=True)
+
+    class Meta:
+        model = Campaign
+        fields = [
+            "id",
+            "title",
+            "slug",
+            "type",
+            "description",
+            "banner_desktop",
+            "banner_mobile",
+            "background_color",
+            "text_color",
+            "accent_color",
+            "start_at",
+            "end_at",
+            "priority",
+            "discount_percent",
+        ]

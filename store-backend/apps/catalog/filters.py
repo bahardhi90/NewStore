@@ -1,5 +1,5 @@
 import django_filters
-from django.db.models import Exists, OuterRef, QuerySet
+from django.db.models import Exists, F, OuterRef, Q, QuerySet
 
 from .models import Category, Product, Variant, normalize_size
 
@@ -11,19 +11,22 @@ def _csv(value: str) -> list[str]:
 
 
 def category_with_descendants(slug: str) -> list[int]:
-    categories = list(Category.objects.filter(is_active=True).values("id", "slug", "parent_id"))
-    root = next((c for c in categories if c["slug"] == slug), None)
-    if root is None:
-        return []
-    ids = {root["id"]}
-    changed = True
-    while changed:
-        changed = False
-        for c in categories:
-            if c["parent_id"] in ids and c["id"] not in ids:
-                ids.add(c["id"])
-                changed = True
-    return list(ids)
+    roots = Category.objects.filter(is_active=True, slug=slug).values_list("pk", flat=True)
+    return list(active_category_descendants(roots))
+
+
+def active_category_descendants(roots) -> set[int]:
+    children: dict[int | None, list[int]] = {}
+    for pk, parent in Category.objects.filter(is_active=True).values_list("pk", "parent_id"):
+        children.setdefault(parent, []).append(pk)
+    ids = set(roots)
+    pending = list(ids)
+    while pending:
+        for child in children.get(pending.pop(), ()):
+            if child not in ids:
+                ids.add(child)
+                pending.append(child)
+    return ids
 
 
 class ProductFilter(django_filters.FilterSet):
@@ -32,8 +35,8 @@ class ProductFilter(django_filters.FilterSet):
     on_sale = django_filters.BooleanFilter(method="filter_on_sale", label="فقط تخفیف‌دار")
     size = django_filters.CharFilter(method="filter_size", label="سایزها (با کاما)")
     color = django_filters.CharFilter(method="filter_color", label="رنگ‌ها (با کاما)")
-    min_price = django_filters.NumberFilter(field_name="final_price", lookup_expr="gte")
-    max_price = django_filters.NumberFilter(field_name="final_price", lookup_expr="lte")
+    min_price = django_filters.NumberFilter(field_name="effective_price", lookup_expr="gte")
+    max_price = django_filters.NumberFilter(field_name="effective_price", lookup_expr="lte")
 
     class Meta:
         model = Product
@@ -43,7 +46,7 @@ class ProductFilter(django_filters.FilterSet):
         return queryset.filter(category_id__in=category_with_descendants(value))
 
     def filter_on_sale(self, queryset: QuerySet, name: str, value: bool) -> QuerySet:
-        return queryset.filter(discount_percent__gt=0) if value else queryset
+        return queryset.filter(Q(discount_percent__gt=0) | Q(effective_price__lt=F("final_price"))) if value else queryset
 
     def filter_size(self, queryset: QuerySet, name: str, value: str) -> QuerySet:
         sizes = [normalize_size(s) for s in _csv(value)]

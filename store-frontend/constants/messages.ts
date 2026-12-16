@@ -7,6 +7,7 @@ export const M = {
   currency: "تومان",
 
   nav: {
+    campaigns: "کمپین‌ها",
     home: "صفحه اصلی",
     categories: "دسته‌بندی‌ها",
     collections: "کالکشن‌ها",

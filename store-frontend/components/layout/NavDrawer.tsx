@@ -95,6 +95,9 @@ export function NavDrawer({ categories, collections }: { categories: Category[];
             </Link>
           ))}
           <hr className="border-line my-3" />
+          <Link href="/campaign" className={LINK}>
+            {M.nav.campaigns}
+          </Link>
           <Link href="/search?on_sale=true" className={`${LINK} text-sale`}>
             {M.nav.sale}
           </Link>

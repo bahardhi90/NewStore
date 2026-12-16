@@ -6,10 +6,10 @@ from django.conf import settings
 from django.db import transaction
 from django.db.models import Prefetch
 
-from apps.catalog.models import ProductImage, Variant
+from apps.catalog.campaign_pricing import prices_for_quantities, product_quantities
+from apps.catalog.models import Product, ProductImage, Variant
 from apps.core import messages as msg
 from apps.core.exceptions import StoreError
-from apps.core.pricing import calc_final_price
 from apps.core.utils import fa_digits
 
 from .models import Cart, CartItem
@@ -28,14 +28,32 @@ def _items_queryset(cart: Cart):
     )
 
 
-def get_cart(user) -> Cart:
-    cart, _ = Cart.objects.get_or_create(user=user)
+def get_cart(user, *, lock: bool = False) -> Cart:
+    carts = Cart.objects.select_for_update() if lock else Cart.objects.all()
+    cart, _ = carts.get_or_create(user=user)
     return cart
 
 
 def load_cart(user, warnings: list[str] | None = None) -> CartView:
     cart = get_cart(user)
     return CartView(cart=cart, items=list(_items_queryset(cart)), warnings=warnings or [])
+
+
+def quote_cart(items: list[dict]) -> CartView:
+    quantities = {}
+    for item in items:
+        variant_id = item["variant_id"]
+        quantities[variant_id] = quantities.get(variant_id, 0) + item["quantity"]
+    variants = Variant.objects.select_related("product").prefetch_related(
+        Prefetch("product__images", queryset=ProductImage.objects.order_by("order", "id"))
+    ).filter(product__is_active=True).in_bulk(quantities)
+    return CartView(
+        cart=Cart(id=0),
+        items=[
+            CartItem(id=pk, variant=variants[pk], quantity=quantity)
+            for pk, quantity in quantities.items() if pk in variants
+        ],
+    )
 
 
 def _get_variant(variant_id: int) -> Variant:
@@ -60,7 +78,7 @@ def _check_quantity(variant: Variant, quantity: int) -> None:
 @transaction.atomic
 def add_item(user, variant_id: int, quantity: int) -> CartView:
     variant = _get_variant(variant_id)
-    cart = get_cart(user)
+    cart = get_cart(user, lock=True)
     item = CartItem.objects.select_for_update().filter(cart=cart, variant=variant).first()
     new_quantity = (item.quantity if item else 0) + quantity
     _check_quantity(variant, new_quantity)
@@ -74,8 +92,8 @@ def add_item(user, variant_id: int, quantity: int) -> CartView:
 
 @transaction.atomic
 def update_item(user, item_id: int, quantity: int) -> CartView:
-    cart = get_cart(user)
-    item = CartItem.objects.select_for_update().select_related("variant__product").filter(pk=item_id, cart=cart).first()
+    cart = get_cart(user, lock=True)
+    item = CartItem.objects.select_for_update(of=("self",)).select_related("variant__product").filter(pk=item_id, cart=cart).first()
     if item is None:
         raise StoreError(msg.NOT_FOUND, "not_found", status_code=404)
     _check_quantity(item.variant, quantity)
@@ -84,8 +102,9 @@ def update_item(user, item_id: int, quantity: int) -> CartView:
     return load_cart(user)
 
 
+@transaction.atomic
 def remove_item(user, item_id: int) -> CartView:
-    cart = get_cart(user)
+    cart = get_cart(user, lock=True)
     deleted, _ = CartItem.objects.filter(pk=item_id, cart=cart).delete()
     if not deleted:
         raise StoreError(msg.NOT_FOUND, "not_found", status_code=404)
@@ -95,7 +114,7 @@ def remove_item(user, item_id: int) -> CartView:
 @transaction.atomic
 def merge_items(user, items: list[dict]) -> CartView:
     """Merge a guest cart. Never fails because of stock: problems become warnings."""
-    cart = get_cart(user)
+    cart = get_cart(user, lock=True)
     max_qty = settings.CART_MAX_QUANTITY
     warnings: list[str] = []
 
@@ -139,22 +158,22 @@ def item_warning(item: CartItem) -> str | None:
     return None
 
 
-def line_prices(item: CartItem) -> dict[str, int]:
-    product = item.variant.product
-    final_unit = calc_final_price(product.base_price, product.discount_percent)
+def cart_prices(items: list[CartItem]) -> dict[int, Product]:
+    return prices_for_quantities(product_quantities((item.variant.product_id, item.quantity) for item in items))
+
+
+def line_prices(item: CartItem, product: Product) -> dict[str, int]:
+    final_unit = getattr(product, "effective_price", product.final_price)
     return {
         "unit_price": product.base_price,
-        "discount_percent": product.discount_percent,
+        "discount_percent": getattr(product, "effective_discount", product.discount_percent),
         "final_unit_price": final_unit,
         "line_total": final_unit * item.quantity,
     }
 
 
-def cart_totals(items: list[CartItem]) -> dict[str, int]:
-    subtotal = total = count = 0
-    for item in items:
-        prices = line_prices(item)
-        subtotal += prices["unit_price"] * item.quantity
-        total += prices["line_total"]
-        count += item.quantity
+def cart_totals(items: list[dict]) -> dict[str, int]:
+    subtotal = sum(item["unit_price"] * item["quantity"] for item in items)
+    total = sum(item["line_total"] for item in items)
+    count = sum(item["quantity"] for item in items)
     return {"item_count": count, "subtotal": subtotal, "discount_total": subtotal - total, "total": total}

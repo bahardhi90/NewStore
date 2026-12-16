@@ -1,6 +1,6 @@
 "use client";
 
-import { Children, useEffect, useRef, type ReactNode } from "react";
+import { Children, useEffect, useRef, useState, type ReactNode } from "react";
 import type { Swiper as SwiperInstance } from "swiper";
 import { EffectCreative, Keyboard, Mousewheel, Scrollbar } from "swiper/modules";
 import { Swiper, SwiperSlide } from "swiper/react";
@@ -28,6 +28,17 @@ function releaseTouchOnLastSlide(swiper: SwiperInstance) {
 export function HomeSwiper({ children, withAnnouncement }: { children: ReactNode; withAnnouncement: boolean }) {
   const slides = Children.toArray(children);
   const swiperRef = useRef<SwiperInstance>(null);
+  const [headerHeight, setHeaderHeight] = useState<number>();
+
+  useEffect(() => {
+    const header = document.getElementById("site-header");
+    if (!header) return;
+    const measure = () => setHeaderHeight(header.offsetHeight);
+    const observer = new ResizeObserver(measure);
+    observer.observe(header);
+    measure();
+    return () => observer.disconnect();
+  }, []);
 
   // Below the slider (at the footer) gestures belong to the page, so they scroll back up.
   useEffect(() => {
@@ -55,8 +66,8 @@ export function HomeSwiper({ children, withAnnouncement }: { children: ReactNode
       onBeforeInit={respectReducedMotion}
       onAfterInit={releaseTouchOnLastSlide}
       onSlideChange={releaseTouchOnLastSlide}
-      // The screen minus the sticky header: main row + border, plus the announcement bar when it is shown
       className={withAnnouncement ? "h-[calc(100dvh-6.0625rem)]" : "h-[calc(100dvh-4.0625rem)]"}
+      style={headerHeight === undefined ? undefined : { height: `calc(100dvh - ${headerHeight}px)` }}
       aria-label="بخش‌های صفحه اصلی"
     >
       {slides.map((slide, i) => (

@@ -3,7 +3,7 @@ from rest_framework import serializers
 
 from apps.catalog.serializers import VariantSerializer, absolute_url
 
-from .services import CartView, cart_totals, item_warning, line_prices
+from .services import CartView, cart_prices, cart_totals, item_warning, line_prices
 
 
 class CartItemProductSerializer(serializers.Serializer):
@@ -39,6 +39,7 @@ class CartSerializer(serializers.Serializer):
     @staticmethod
     def build(view: CartView, request) -> dict:
         items = []
+        prices = cart_prices(view.items)
         for item in view.items:
             product = item.variant.product
             images = list(product.images.all())
@@ -53,11 +54,11 @@ class CartSerializer(serializers.Serializer):
                     },
                     "variant": VariantSerializer(item.variant).data,
                     "quantity": item.quantity,
-                    **line_prices(item),
+                    **line_prices(item, prices.get(product.pk) or product),
                     "warning": item_warning(item),
                 }
             )
-        return {"id": view.cart.id, "items": items, **cart_totals(view.items), "warnings": view.warnings}
+        return {"id": view.cart.id, "items": items, **cart_totals(items), "warnings": view.warnings}
 
 
 class CartItemCreateSerializer(serializers.Serializer):

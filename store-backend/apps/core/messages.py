@@ -33,6 +33,7 @@ MAX_QUANTITY = "حداکثر {count} عدد از هر مدل قابل سفارش
 MERGE_SKIPPED = "«{title}» به سبد اضافه نشد: {reason}"
 MERGE_REDUCED = "تعداد «{title}» به {count} عدد کاهش یافت (موجودی محدود)."
 
+CART_PRICE_CHANGED = "مبلغ سفارش تغییر کرد. مبلغ جدید را بررسی کنید و دوباره سفارش را ثبت کنید."
 CART_EMPTY = "سبد خرید شما خالی است."
 SHIPPING_NOT_FOUND = "روش ارسال انتخاب‌شده معتبر نیست."
 ITEM_OUT_OF_STOCK = "«{title}» ({size}، {color}): {reason}"

@@ -17,5 +17,5 @@ class ContentConfig(AppConfig):
         def _invalidate(sender, **kwargs) -> None:
             invalidate_catalog_cache()
 
-        post_save.connect(_invalidate, sender=Banner, dispatch_uid="banner_save_cache")
-        post_delete.connect(_invalidate, sender=Banner, dispatch_uid="banner_delete_cache")
+        post_save.connect(_invalidate, sender=Banner, weak=False, dispatch_uid="banner_save_cache")
+        post_delete.connect(_invalidate, sender=Banner, weak=False, dispatch_uid="banner_delete_cache")

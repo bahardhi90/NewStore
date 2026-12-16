@@ -1,6 +1,6 @@
 from rest_framework import serializers
 
-from apps.catalog.serializers import CategorySerializer, CollectionSerializer, ProductListSerializer
+from apps.catalog.serializers import CampaignSerializer, CategorySerializer, CollectionSerializer, ProductListSerializer
 
 from .models import Banner, FooterColumn, FooterLink, Page, PageItem, SiteSettings, SizeChart, TrustBadge
 
@@ -96,6 +96,7 @@ class CollectionHighlightSerializer(serializers.Serializer):
 
 
 class HomeSerializer(serializers.Serializer):
+    active_campaigns = CampaignSerializer(many=True, required=False)
     banners = BannerSerializer(many=True)
     categories = CategorySerializer(many=True)
     on_sale = ProductListSerializer(many=True)

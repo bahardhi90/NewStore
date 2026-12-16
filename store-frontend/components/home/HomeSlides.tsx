@@ -2,7 +2,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 
 import { SmartImage } from "@/components/ui/SmartImage";
-import type { Banner, Collection } from "@/types/api";
+import type { Banner, Campaign, Collection } from "@/types/api";
 
 import { SectionHeader } from "./SectionHeader";
 
@@ -87,6 +87,18 @@ export function BannerSlide({ banner, priority }: { banner: Banner; priority: bo
       text={banner.subtitle}
       href={banner.link}
       priority={priority}
+    />
+  );
+}
+
+export function CampaignSlide({ campaign }: { campaign: Campaign }) {
+  return (
+    <MediaSlide
+      image={campaign.banner_desktop || campaign.banner_mobile}
+      imageMobile={campaign.banner_mobile}
+      alt=""
+      title={campaign.title}
+      href={`/campaign/${encodeURIComponent(campaign.slug)}`}
     />
   );
 }

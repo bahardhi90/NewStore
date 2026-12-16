@@ -65,6 +65,7 @@ export function ProductPurchase({ product, sizeGuide }: { product: ProductDetail
       <Price
         basePrice={product.base_price}
         finalPrice={product.final_price}
+        normalPrice={product.normal_price}
         discountPercent={product.discount_percent}
         size="lg"
         showBadge

@@ -55,6 +55,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/campaigns/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listCampaigns"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/campaigns/{slug}/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getCampaign"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/products/": {
         parameters: {
             query?: never;
@@ -209,6 +241,23 @@ export interface paths {
         head?: never;
         /** Change quantity */
         patch: operations["updateCartItem"];
+        trace?: never;
+    };
+    "/cart/quote/": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reprice a guest cart without saving it */
+        post: operations["quoteCart"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/cart/merge/": {
@@ -543,6 +592,30 @@ export interface components {
             /** Format: uri */
             banner_mobile?: string | null;
         };
+        Campaign: {
+            id: number;
+            title: string;
+            slug: string;
+            /** @description Stable slug of an admin-managed campaign type */
+            type: string;
+            description: string;
+            /** Format: uri */
+            banner_desktop: string | null;
+            /** Format: uri */
+            banner_mobile: string | null;
+            background_color: string;
+            text_color: string;
+            accent_color: string;
+            /** Format: date-time */
+            start_at: string;
+            /** Format: date-time */
+            end_at: string;
+            priority: number;
+            discount_percent: number;
+        };
+        CampaignDetail: components["schemas"]["PaginatedProductList"] & {
+            campaign: components["schemas"]["Campaign"];
+        };
         ProductListItem: {
             /** @example 12 */
             id: number;
@@ -568,10 +641,12 @@ export interface components {
             /** @example 20 */
             discount_percent: number;
             /**
-             * @description Toman, = base_price * (100 - discount_percent) / 100, rounded down to 1,000
+             * @description Current unit price in Toman including any eligible campaign
              * @example 3600000
              */
             final_price: number;
+            /** @description Unit price before the campaign discount when a campaign reduces it */
+            normal_price?: number;
         };
         ProductImage: {
             /** Format: uri */
@@ -710,6 +785,7 @@ export interface components {
             link?: string;
         };
         Home: {
+            active_campaigns?: components["schemas"]["Campaign"][];
             banners: components["schemas"]["Banner"][];
             categories: components["schemas"]["Category"][];
             on_sale: components["schemas"]["ProductListItem"][];
@@ -778,6 +854,8 @@ export interface components {
         OrderCreate: {
             address_id: number;
             shipping_method_id: number;
+            /** @description Total confirmed by the customer in Toman */
+            expected_total?: number;
             note?: string;
         };
         OrderItem: {
@@ -794,6 +872,12 @@ export interface components {
             discount_percent?: number;
             final_unit_price?: number;
             line_total?: number;
+            campaign?: {
+                slug: string;
+                title: string;
+                type: string;
+                normal_unit_price: number;
+            } | null;
         };
         Order: {
             id: number;
@@ -1138,6 +1222,52 @@ export interface operations {
             404: components["responses"]["NotFound"];
         };
     };
+    listCampaigns: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Campaigns active in the current time window, in priority order */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Campaign"][];
+                };
+            };
+        };
+    };
+    getCampaign: {
+        parameters: {
+            query?: {
+                page?: components["parameters"]["Page"];
+                page_size?: components["parameters"]["PageSize"];
+            };
+            header?: never;
+            path: {
+                slug: components["parameters"]["Slug"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Campaign metadata and a page of eligible products at their current catalog prices */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CampaignDetail"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+        };
+    };
     listProducts: {
         parameters: {
             query?: {
@@ -1145,7 +1275,7 @@ export interface operations {
                 category?: string;
                 /** @description Collection slug */
                 collection?: string;
-                /** @description true = only discount_percent > 0 */
+                /** @description Include products with a normal or campaign discount */
                 on_sale?: boolean;
                 /** @description Search in title and description */
                 search?: string;
@@ -1390,6 +1520,32 @@ export interface operations {
             409: components["responses"]["OutOfStock"];
         };
     };
+    quoteCart: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    items: components["schemas"]["CartItemCreate"][];
+                };
+            };
+        };
+        responses: {
+            /** @description Cart quote with id 0 and variant IDs as line IDs */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Cart"];
+                };
+            };
+        };
+    };
     mergeCart: {
         parameters: {
             query?: never;
@@ -1459,7 +1615,15 @@ export interface operations {
             };
             400: components["responses"]["ValidationError"];
             401: components["responses"]["Unauthorized"];
-            409: components["responses"]["OutOfStock"];
+            /** @description Stock unavailable or expected total changed before checkout */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
         };
     };
     listPaymentMethods: {

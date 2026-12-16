@@ -59,8 +59,9 @@ function fromServer(cart: Cart): CartView {
   };
 }
 
-function fromGuest(lines: GuestCartLine[]): CartView {
-  const items = lines.map<CartLineView>((l) => ({
+function fromGuest(lines: GuestCartLine[], quote?: Cart): CartView {
+  const quoted = new Map(quote && fromServer(quote).items.map((item) => [item.key, item]));
+  const items = lines.map<CartLineView>((l) => quoted.get(l.variant.id) ?? ({
     key: l.variant.id,
     product: l.product,
     variant: l.variant,
@@ -99,6 +100,15 @@ export function useCart() {
 
   const serverCart = useQuery({ queryKey: CART_KEY, queryFn: cartApi.get, enabled: isLoggedIn });
 
+  const quoteItems = guest.lines.map((line) => ({ variant_id: line.variant.id, quantity: line.quantity }));
+  const guestQuote = useQuery({
+    queryKey: ["guest-cart-quote", quoteItems],
+    queryFn: () => cartApi.quote(quoteItems),
+    enabled: !sessionLoading && !isLoggedIn && quoteItems.length > 0 && quoteItems.length <= 50,
+    refetchInterval: 60_000,
+    retry: false,
+  });
+
   const setCart = (cart: Cart) => queryClient.setQueryData(CART_KEY, cart);
 
   const addMutation = useMutation({
@@ -119,8 +129,8 @@ export function useCart() {
 
   const view = useMemo<CartView>(() => {
     if (isLoggedIn) return serverCart.data ? fromServer(serverCart.data) : EMPTY;
-    return fromGuest(guest.lines);
-  }, [isLoggedIn, serverCart.data, guest.lines]);
+    return fromGuest(guest.lines, guestQuote.data);
+  }, [isLoggedIn, serverCart.data, guest.lines, guestQuote.data]);
 
   async function add(line: GuestCartLine): Promise<boolean> {
     if (isLoggedIn) {

@@ -59,9 +59,10 @@ export function CheckoutClient() {
   const pay = useMutation({
     mutationFn: async () => {
       // Server recalculates everything; client totals are display only.
-      const order = await checkoutApi.createOrder({ address_id: selectedAddressId!, shipping_method_id: selectedMethodId!, note });
+      const order = await checkoutApi.createOrder({ address_id: selectedAddressId!, shipping_method_id: selectedMethodId!, expected_total: payable, note });
       queryClient.invalidateQueries({ queryKey: CART_KEY });
-      const { redirect_url } = await checkoutApi.startPayment(order.id, selectedPayment!);
+      if (order.status === "paid" && order.total === 0) return `/account/orders/${order.id}`;
+      const { redirect_url } = await checkoutApi.startPayment(order.id, selectedPayment ?? undefined);
       return redirect_url;
     },
     onSuccess: (url) => {
@@ -201,11 +202,12 @@ export function CheckoutClient() {
           {step === 3 && (
             <div className="flex flex-col items-start gap-4">
               <h2 className="font-bold">{M.checkout.pay}</h2>
-              {paymentMethods.isLoading && <Skeleton className="h-32 w-full" />}
-              {paymentMethods.isSuccess && usablePayments.length === 0 && <p className="text-sale text-sm">{M.checkout.noPaymentMethod}</p>}
-              {usablePayments.length > 0 && <p className="text-sm">{M.checkout.selectPayment}</p>}
+              {payable === 0 && <p className="text-sm">این سفارش به پرداخت نیاز ندارد.</p>}
+              {payable > 0 && paymentMethods.isLoading && <Skeleton className="h-32 w-full" />}
+              {payable > 0 && paymentMethods.isSuccess && usablePayments.length === 0 && <p className="text-sale text-sm">{M.checkout.noPaymentMethod}</p>}
+              {payable > 0 && usablePayments.length > 0 && <p className="text-sm">{M.checkout.selectPayment}</p>}
               <div className="flex w-full flex-col gap-3" role="radiogroup" aria-label={M.checkout.selectPayment}>
-                {paymentMethods.data?.map((p) => {
+                {payable > 0 && paymentMethods.data?.map((p) => {
                   const usable = supportsAmount(p, payable);
                   return (
                     <label
@@ -238,7 +240,7 @@ export function CheckoutClient() {
                 })}
               </div>
               <p className="text-muted text-sm">{M.checkout.totalsNote}</p>
-              <Button size="lg" loading={pay.isPending || pay.isSuccess} disabled={!selectedPayment} onClick={() => pay.mutate()}>
+              <Button size="lg" loading={pay.isPending || pay.isSuccess} disabled={payable > 0 && !selectedPayment} onClick={() => pay.mutate()}>
                 {M.checkout.placeOrder}
               </Button>
             </div>

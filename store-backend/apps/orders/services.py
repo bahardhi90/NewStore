@@ -10,10 +10,11 @@ from django.utils import timezone
 
 from apps.accounts.models import Address
 from apps.cart.models import Cart
-from apps.catalog.models import Product, Variant
+from apps.catalog.cache import invalidate_catalog_cache
+from apps.catalog.campaign_pricing import prices_for_quantities, product_quantities
+from apps.catalog.models import CampaignProduct, Product, Variant
 from apps.core import messages as msg
 from apps.core.exceptions import StoreError
-from apps.core.pricing import calc_final_price
 from apps.core.utils import fa_digits, gregorian_to_jalali
 from apps.notifications.services import notify_order
 
@@ -34,7 +35,9 @@ def next_order_number() -> str:
 
 
 @transaction.atomic
-def create_order(user, *, address_id: int, shipping_method_id: int, note: str = "") -> Order:
+def create_order(
+    user, *, address_id: int, shipping_method_id: int, note: str = "", expected_total: int | None = None
+) -> Order:
     address = Address.objects.filter(pk=address_id, user=user).first()
     if address is None:
         raise StoreError(msg.ADDRESS_NOT_FOUND, "validation_error", errors={"address_id": [msg.ADDRESS_NOT_FOUND]})
@@ -44,7 +47,7 @@ def create_order(user, *, address_id: int, shipping_method_id: int, note: str = 
             msg.SHIPPING_NOT_FOUND, "validation_error", errors={"shipping_method_id": [msg.SHIPPING_NOT_FOUND]}
         )
 
-    cart = Cart.objects.filter(user=user).first()
+    cart = Cart.objects.select_for_update().filter(user=user).first()
     cart_items = list(cart.items.all()) if cart else []
     if not cart_items:
         raise StoreError(msg.CART_EMPTY, "cart_empty")
@@ -54,7 +57,19 @@ def create_order(user, *, address_id: int, shipping_method_id: int, note: str = 
     variants = {
         v.id: v for v in Variant.objects.select_for_update(of=("self",)).filter(id__in=variant_ids).order_by("id")
     }
-    products = Product.objects.in_bulk({v.product_id for v in variants.values()})
+    # Different variants of one product share the same campaign quota.
+    product_ids = {variant.product_id for variant in variants.values()}
+    list(Product.objects.select_for_update(no_key=True).filter(pk__in=product_ids).order_by("pk"))
+    # Keep memberships stable through the order write, including concurrent admin deletion.
+    list(
+        CampaignProduct.objects.select_for_update(no_key=True, of=("self",))
+        .filter(product_id__in=product_ids)
+        .order_by("pk")
+    )
+    quantities = product_quantities(
+        (variants[item.variant_id].product_id, item.quantity) for item in cart_items if item.variant_id in variants
+    )
+    products = prices_for_quantities(quantities)
 
     problems: list[str] = []
     for item in cart_items:
@@ -71,12 +86,24 @@ def create_order(user, *, address_id: int, shipping_method_id: int, note: str = 
     if problems:
         raise StoreError(msg.OUT_OF_STOCK, "out_of_stock", status_code=409, errors={"items": problems})
 
+    entries = CampaignProduct.objects.select_related("campaign").in_bulk(
+        {product.selected_campaign_entry for product in products.values() if product.selected_campaign_entry}
+    )
     lines: list[OrderItem] = []
     subtotal = items_total = 0
     for item in cart_items:
         variant = variants[item.variant_id]
         product = products[variant.product_id]
-        final_unit = calc_final_price(product.base_price, product.discount_percent)
+        final_unit = product.effective_price
+        entry = entries.get(product.selected_campaign_entry)
+        attribution = None
+        if entry:
+            attribution = {
+                "slug": entry.campaign.slug,
+                "title": entry.campaign.title,
+                "type": entry.campaign.type_id,
+                "normal_unit_price": product.final_price,
+            }
         first_image = product.images.order_by("order", "id").first()
         lines.append(
             OrderItem(
@@ -90,7 +117,9 @@ def create_order(user, *, address_id: int, shipping_method_id: int, note: str = 
                 sku=variant.sku,
                 quantity=item.quantity,
                 unit_price=product.base_price,
-                discount_percent=product.discount_percent,
+                discount_percent=product.effective_discount,
+                campaign_entry=entry,
+                campaign=attribution,
                 final_unit_price=final_unit,
                 line_total=final_unit * item.quantity,
             )
@@ -99,6 +128,9 @@ def create_order(user, *, address_id: int, shipping_method_id: int, note: str = 
         items_total += final_unit * item.quantity
 
     shipping_cost = method.cost_for(items_total)
+    total = items_total + shipping_cost
+    if expected_total is not None and total != expected_total:
+        raise StoreError(msg.CART_PRICE_CHANGED, "cart_price_changed", status_code=409)
     order = Order.objects.create(
         user=user,
         number=next_order_number(),
@@ -106,7 +138,7 @@ def create_order(user, *, address_id: int, shipping_method_id: int, note: str = 
         subtotal=subtotal,
         discount_total=subtotal - items_total,
         shipping_cost=shipping_cost,
-        total=items_total + shipping_cost,
+        total=total,
         shipping_method=method,
         shipping_title=method.title,
         address=address.as_snapshot(),
@@ -121,6 +153,11 @@ def create_order(user, *, address_id: int, shipping_method_id: int, note: str = 
         Variant.objects.filter(pk=item.variant_id).update(stock=F("stock") - item.quantity)
 
     cart.items.all().delete()
+    if entries:
+        transaction.on_commit(invalidate_catalog_cache)
+        if order.total == 0:
+            mark_order_paid(order)
+            notify_order(order)
     return order
 
 
@@ -128,7 +165,7 @@ def release_stock(order: Order) -> None:
     """Give reserved stock back (idempotent). Call inside a transaction with the order locked."""
     if order.stock_released:
         return
-    for item in order.items.all():
+    for item in order.items.order_by("variant_id", "pk"):
         if item.variant_id:
             Variant.objects.filter(pk=item.variant_id).update(stock=F("stock") + item.quantity)
     order.stock_released = True
@@ -174,9 +211,9 @@ def mark_order_paid(order: Order) -> bool:
     order.paid_at = timezone.now()
     order.expires_at = None
     order.save(update_fields=["status", "paid_at", "expires_at", "stock_released", "updated_at"])
-    for item in order.items.all():
-        if item.product_id:
-            Product.objects.filter(pk=item.product_id).update(sales_count=F("sales_count") + item.quantity)
+    sold = product_quantities(order.items.exclude(product_id=None).values_list("product_id", "quantity"))
+    for product_id, quantity in sorted(sold.items()):
+        Product.objects.filter(pk=product_id).update(sales_count=F("sales_count") + quantity)
     return True
 
 
