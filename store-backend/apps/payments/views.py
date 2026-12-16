@@ -5,8 +5,8 @@ from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
 from . import services
-from .models import PaymentMethod
 from .serializers import (
+    PaymentMethodsQuerySerializer,
     PaymentMethodSerializer,
     PaymentStartResponseSerializer,
     PaymentStartSerializer,
@@ -18,9 +18,13 @@ from .serializers import (
 class PaymentMethodListView(APIView):
     permission_classes = [permissions.AllowAny]
 
-    @extend_schema(tags=["payments"], responses=PaymentMethodSerializer(many=True))
+    @extend_schema(
+        tags=["payments"], parameters=[PaymentMethodsQuerySerializer], responses=PaymentMethodSerializer(many=True)
+    )
     def get(self, request):
-        methods = PaymentMethod.objects.available()
+        query = PaymentMethodsQuerySerializer(data=request.query_params)
+        query.is_valid(raise_exception=True)
+        methods = services.available_methods(query.validated_data.get("amount"))
         return Response(PaymentMethodSerializer(methods, many=True, context={"request": request}).data)
 
 

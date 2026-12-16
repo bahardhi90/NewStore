@@ -1,5 +1,5 @@
 /**
- * Digipay, SnappPay and SEP send the browser back with a POST. This maps
+ * Digipay, SnappPay, SEP and TorobPay send the browser back with a POST. This maps
  * their fields to the query string of /payment/result. Status is only a hint: the backend asks the
  * gateway directly before an order is marked as paid.
  */
@@ -21,7 +21,16 @@ export function paymentResultPath(params: URLSearchParams): string {
     return `/payment/result?${query.toString()}`;
   }
 
-  const authority = params.get("authority") ?? params.get("providerId") ?? params.get("transactionId");
+  const transactionId = params.get("transactionId");
+  if (callbackAuthority?.startsWith("torobpay-") || transactionId?.startsWith("torobpay-")) {
+    if (!transactionId?.startsWith("torobpay-") || (callbackAuthority && callbackAuthority !== transactionId)) {
+      return "/payment/result";
+    }
+    const query = new URLSearchParams({ Authority: transactionId, Status: params.get("state") === "OK" ? "OK" : "NOK" });
+    return `/payment/result?${query.toString()}`;
+  }
+
+  const authority = params.get("authority") ?? params.get("providerId") ?? transactionId;
   if (!authority) return "/payment/result";
 
   // No explicit outcome is treated as OK so a paid order isn't cancelled; verification decides.

@@ -1,7 +1,9 @@
 """Payment flow: start -> redirect -> (frontend) -> verify. Verification is idempotent."""
 
 import logging
+from collections.abc import Iterator
 from dataclasses import dataclass
+from datetime import timedelta
 
 from django.conf import settings
 from django.db import transaction
@@ -13,7 +15,8 @@ from apps.notifications.services import notify_admin_payment, notify_order
 from apps.orders.models import Order, OrderStatus
 from apps.orders.services import mark_order_paid
 
-from .gateways import GatewayError, get_gateway
+from .gateways import GatewayError, PaymentPending, get_gateway
+from .gateways.torobpay import TorobPayGateway
 from .models import Payment, PaymentCode, PaymentMethod, PaymentStatus
 
 logger = logging.getLogger(__name__)
@@ -25,10 +28,28 @@ class StartedPayment:
     redirect_url: str
 
 
+def available_methods(amount: int | None, *, code: str | None = None) -> Iterator[PaymentMethod]:
+    methods = PaymentMethod.objects.available()
+    if code:
+        methods = methods.filter(code=code)
+
+    for method in methods:
+        if method.code == PaymentCode.TOROBPAY:
+            if not amount or method.missing_credentials() or not method.supports_amount(amount):
+                continue
+            try:
+                if not TorobPayGateway(method).eligible(amount):
+                    continue
+            except GatewayError:
+                logger.warning("TorobPay eligibility request failed")
+                continue
+        yield method
+
+
 def _select_method(code: str | None, amount: int) -> PaymentMethod:
     """The requested method, or the first available one (e.g. "try again" after a failed payment)."""
-    methods = [m for m in PaymentMethod.objects.available() if m.supports_amount(amount)]
-    method = next((m for m in methods if m.code == code), None) if code else next(iter(methods), None)
+    methods = available_methods(amount, code=code)
+    method = next((candidate for candidate in methods if candidate.supports_amount(amount)), None)
     if method is None:
         raise StoreError(
             msg.PAYMENT_METHOD_UNAVAILABLE,
@@ -39,14 +60,27 @@ def _select_method(code: str | None, amount: int) -> PaymentMethod:
 
 
 def start_payment(user, order_id: int, method_code: str | None = None) -> StartedPayment:
-    order = Order.objects.filter(pk=order_id, user=user).first()
-    if order is None:
-        raise StoreError(msg.NOT_FOUND, "not_found", status_code=404)
-    if order.status != OrderStatus.PENDING or (order.expires_at and order.expires_at <= timezone.now()):
-        raise StoreError(msg.ORDER_NOT_PAYABLE, "order_not_payable", errors={"order_id": [msg.ORDER_NOT_PAYABLE]})
+    with transaction.atomic():
+        order = Order.objects.select_for_update().filter(pk=order_id, user=user).first()
+        if order is None:
+            raise StoreError(msg.NOT_FOUND, "not_found", status_code=404)
+        if order.status != OrderStatus.PENDING or (order.expires_at and order.expires_at <= timezone.now()):
+            raise StoreError(msg.ORDER_NOT_PAYABLE, "order_not_payable", errors={"order_id": [msg.ORDER_NOT_PAYABLE]})
 
-    gateway = get_gateway(_select_method(method_code, order.total).code)
-    payment = Payment.objects.create(order=order, amount=order.total, gateway=gateway.name)
+        gateway = get_gateway(_select_method(method_code, order.total).code)
+        pending = order.payments.filter(status=PaymentStatus.INITIATED)
+        current = pending.filter(gateway=PaymentCode.TOROBPAY).first()
+        if current and gateway.name == PaymentCode.TOROBPAY and current.raw_request.get("redirect_url"):
+            return StartedPayment(payment=current, redirect_url=current.raw_request["redirect_url"])
+        if current or (gateway.name == PaymentCode.TOROBPAY and pending.exists()):
+            raise StoreError(msg.PAYMENT_PENDING, "payment_pending", status_code=409)
+        if gateway.name == PaymentCode.TOROBPAY:
+            # TorobPay can take 15 minutes to enter payment, 10 to pay, and 10 to confirm.
+            deadline = timezone.now() + timedelta(minutes=37)
+            if order.expires_at is None or order.expires_at < deadline:
+                order.expires_at = deadline
+                order.save(update_fields=["expires_at", "updated_at"])
+        payment = Payment.objects.create(order=order, amount=order.total, gateway=gateway.name)
     try:
         result = gateway.start(
             amount_toman=order.total,
@@ -99,7 +133,8 @@ def verify_payment(authority: str, gateway_status: str, tracking_code: str = "",
         if payment.status != PaymentStatus.INITIATED:  # idempotent: second call returns the stored result
             return _result(payment)
 
-        if (gateway_status or "").upper() != "OK":
+        is_torobpay = payment.gateway == PaymentCode.TOROBPAY
+        if not is_torobpay and (gateway_status or "").upper() != "OK":
             payment.status = PaymentStatus.CANCELLED
             payment.raw_response = {"status": gateway_status}
             payment.save(update_fields=["status", "raw_response", "updated_at"])
@@ -115,6 +150,9 @@ def verify_payment(authority: str, gateway_status: str, tracking_code: str = "",
 
         context = {
             "order": order,
+            "can_verify": order.status == OrderStatus.PENDING and (
+                not order.expires_at or order.expires_at > timezone.now()
+            ),
             "start_response": payment.raw_request,
             "tracking_code": tracking_code,
             "purchase_type": purchase_type,
@@ -123,8 +161,10 @@ def verify_payment(authority: str, gateway_status: str, tracking_code: str = "",
             result = get_gateway(payment.gateway).verify(
                 authority=authority, amount_toman=payment.amount, context=context
             )
+        except PaymentPending as exc:
+            raise StoreError(msg.PAYMENT_PENDING, "payment_pending", status_code=409) from exc
         except GatewayError as exc:
-            logger.warning("Gateway verify failed for %s: %s", authority, exc)
+            logger.warning("Gateway verify failed for payment %s: %s", payment.pk, exc)
             raise StoreError(msg.GATEWAY_ERROR, "gateway_error", status_code=502) from exc
 
         payment.raw_response = result.raw
@@ -140,7 +180,7 @@ def verify_payment(authority: str, gateway_status: str, tracking_code: str = "",
         has_successful_payment = (
             order.payments.filter(status=PaymentStatus.SUCCESS, needs_refund=False).exclude(pk=payment.pk).exists()
         )
-        already_paid = payment.gateway == PaymentCode.SEP and has_successful_payment
+        already_paid = payment.gateway in (PaymentCode.SEP, PaymentCode.TOROBPAY) and has_successful_payment
         if already_paid:
             payment.raw_response["duplicate_order_payment"] = True
         fulfilled = not already_paid and mark_order_paid(order)

@@ -185,6 +185,14 @@ Copy backups off the server from time to time. The uploaded images are in the Do
 | Change admin password | `docker compose exec web python manage.py changepassword 09124077041` |
 | Stop | `docker compose down` (data is kept) |
 
+## TorobPay checkout
+
+TorobPay starts disabled. Set the merchant credentials in Django admin under Payment Methods. Enter the merchant code in **Client ID** and the key in **Client Secret**. The production API defaults to `https://cpg.torobpay.com`. Sandbox mode requires the separate HTTPS API URL and credentials supplied by TorobPay.
+
+Test on staging before enabling production checkout. Use TorobPay sandbox access or its approved test procedure. Verify that the checkout shows TorobPay only for eligible totals, TorobPay redirects back through the configured `PAYMENT_POST_CALLBACK_URL`, and a verified and settled payment marks the correct order paid. Include shipping and a campaign discount in the test and compare the amount in both systems.
+
+Keep the Celery worker and beat services running. The reconciliation task checks pending TorobPay payments if the shopper never returns or the settlement response times out. Before enabling the method, confirm the scheduled task is running and that an interrupted callback can be recovered. Review unresolved transactions in the TorobPay panel before issuing a refund or accepting a second payment.
+
 ## Campaign release
 
 ### Pricing and stock

@@ -38,7 +38,6 @@ export function CheckoutClient() {
   const { cart, isLoading: cartLoading, setQuantity, remove, isMutating } = useCart();
   const addresses = useQuery({ queryKey: ADDRESSES_KEY, queryFn: meApi.addresses });
   const methods = useQuery({ queryKey: ["shipping-methods"], queryFn: checkoutApi.shippingMethods, staleTime: 10 * 60_000 });
-  const paymentMethods = useQuery({ queryKey: ["payment-methods"], queryFn: checkoutApi.paymentMethods });
 
   const [step, setStep] = useState(0);
   const [addressId, setAddressId] = useState<number | null>(null);
@@ -53,6 +52,11 @@ export function CheckoutClient() {
   const shippingCost = shippingCostFor(method, cart.total);
 
   const payable = cart.total + (shippingCost ?? 0);
+  const paymentMethods = useQuery({
+    queryKey: ["payment-methods", payable],
+    queryFn: () => checkoutApi.paymentMethods(payable),
+    enabled: step === 3 && payable > 0 && shippingCost !== null,
+  });
   const usablePayments = paymentMethods.data?.filter((p) => supportsAmount(p, payable)) ?? [];
   const selectedPayment = usablePayments.find((p) => p.code === paymentCode)?.code ?? usablePayments[0]?.code ?? null;
 

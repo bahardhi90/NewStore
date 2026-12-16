@@ -1,3 +1,5 @@
+from urllib.parse import urlsplit
+
 from django.conf import settings
 from django.core.cache import cache
 from django.core.exceptions import ValidationError
@@ -41,7 +43,7 @@ def token_cache_key(code: str) -> str:
 class PaymentMethodQuerySet(models.QuerySet):
     def available(self) -> "PaymentMethodQuerySet":
         """Methods customers can choose. The fake gateway never appears unless .env selects it."""
-        methods = self.filter(is_active=True).exclude(code=PaymentCode.TOROBPAY)
+        methods = self.filter(is_active=True)
         if settings.PAYMENT_GATEWAY != PaymentCode.FAKE:
             methods = methods.exclude(code=PaymentCode.FAKE)
         return methods
@@ -96,7 +98,10 @@ class PaymentMethod(TimeStampedModel):
 
     def clean(self) -> None:
         if self.code == PaymentCode.TOROBPAY and self.is_active:
-            raise ValidationError("فعال‌سازی ترب‌پی پس از اتصال درگاه امکان‌پذیر است.")
+            if self.api_url and not self.api_url.startswith("https://"):
+                raise ValidationError("آدرس درگاه ترب‌پی باید از HTTPS استفاده کند.")
+            if self.sandbox and (not self.api_url or urlsplit(self.api_url).hostname == "cpg.torobpay.com"):
+                raise ValidationError("برای حالت آزمایشی ترب‌پی، آدرس جداگانه محیط آزمایشی را وارد کنید.")
         if self.min_amount is not None and self.max_amount is not None and self.min_amount > self.max_amount:
             raise ValidationError("حداقل مبلغ نباید از حداکثر مبلغ بیشتر باشد.")
         missing = self.missing_credentials()

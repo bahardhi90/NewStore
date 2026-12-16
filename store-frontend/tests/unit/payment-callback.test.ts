@@ -5,6 +5,14 @@ import { paymentResultPath } from "@/lib/payment-callback";
 const query = (path: string) => new URLSearchParams(path.split("?")[1]);
 
 describe("paymentResultPath", () => {
+  it("forwards the matching TorobPay transaction and leaves the amount to server verification", () => {
+    const params = new URLSearchParams("authority=torobpay-123&transactionId=torobpay-123&state=OK&amount=1000");
+    const result = query(paymentResultPath(params));
+    expect(Object.fromEntries(result)).toEqual({ Authority: "torobpay-123", Status: "OK" });
+    params.set("transactionId", "torobpay-456");
+    expect(paymentResultPath(params)).toBe("/payment/result");
+  });
+
   it("maps a successful Digipay callback", () => {
     const path = paymentResultPath(new URLSearchParams("authority=DP1&result=SUCCESS&trackingCode=TC&type=13&amount=1000"));
     expect(path.startsWith("/payment/result?")).toBe(true);
