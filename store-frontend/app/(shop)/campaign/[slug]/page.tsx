@@ -16,13 +16,20 @@ export default async function CampaignPage({
   params: Promise<{ slug: string }>;
   searchParams: Promise<{ page?: string }>;
 }) {
-  const [{ slug }, query] = await Promise.all([params, searchParams]);
+  const [{ slug: routeSlug }, query] = await Promise.all([params, searchParams]);
+  let slug: string;
+  try {
+    slug = decodeURIComponent(routeSlug);
+  } catch {
+    notFound();
+  }
   const requested = Number(query.page ?? 1);
   const page = Number.isSafeInteger(requested) && requested > 0 ? requested : 1;
   const detail = await getCampaign(slug, page, PAGE_SIZE);
   if (!detail) notFound();
 
   const { campaign, count, results } = detail;
+  const campaignPath = `/campaign/${encodeURIComponent(campaign.slug)}`;
   const desktop = campaign.banner_desktop || campaign.banner_mobile;
   return (
     <div className="container-page space-y-8 py-8">
@@ -52,7 +59,7 @@ export default async function CampaignPage({
         <Pagination
           page={page}
           totalPages={Math.ceil(count / PAGE_SIZE)}
-          hrefFor={(n) => `/campaign/${encodeURIComponent(slug)}?page=${n}`}
+          hrefFor={(n) => `${campaignPath}?page=${n}`}
         />
       </CampaignWindow>
     </div>
