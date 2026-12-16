@@ -52,6 +52,7 @@ def test_migration_seeds_every_method_with_installments_off():
     assert not PaymentMethod.objects.get(code="digipay").is_active
     assert not PaymentMethod.objects.get(code="snapppay").is_active
     assert not PaymentMethod.objects.get(code="sep").is_active
+    assert not PaymentMethod.objects.get(code="torobpay").is_active
 
 
 def test_methods_endpoint_lists_only_active_and_hides_secrets(api_client):
@@ -108,15 +109,35 @@ def test_admin_form_keeps_secret_when_left_blank():
     assert saved.client_secret == "csecret"
 
 
-@pytest.mark.parametrize("code", ["zarinpal", "digipay", "snapppay", "sep"])
+@pytest.mark.parametrize("code", ["zarinpal", "digipay", "snapppay", "sep", "torobpay"])
 def test_admin_pages_open_and_show_the_right_fields(admin_client, code):
     method = PaymentMethod.objects.get(code=code)
     assert admin_client.get("/admin/payments/paymentmethod/").status_code == 200
     page = admin_client.get(f"/admin/payments/paymentmethod/{method.pk}/change/")
     assert page.status_code == 200
-    assert (b'name="client_secret"' in page.content) == (code in ("digipay", "snapppay"))
+    assert (b'name="client_secret"' in page.content) == (code in ("digipay", "snapppay", "torobpay"))
     assert (b'name="merchant_id"' in page.content) == (code == "zarinpal")
     assert (b'name="terminal_id"' in page.content) == (code == "sep")
+
+
+def test_torobpay_settings_can_be_saved_but_gateway_stays_unavailable(
+    api_client, auth_client, variant, address, shipping
+):
+    method = PaymentMethod.objects.get(code=PaymentCode.TOROBPAY)
+    data = {"code": method.code, "title": method.title, "order": method.order, **CREDENTIALS}
+    form = PaymentMethodForm(data, instance=method)
+    assert form.is_valid(), form.errors
+    form.save()
+
+    activation = PaymentMethodForm({**data, "is_active": True}, instance=method)
+    assert not activation.is_valid()
+    assert activation.non_field_errors()
+
+    enable("torobpay")
+    assert "torobpay" not in {item["code"] for item in api_client.get("/api/payments/methods/").json()}
+    order = checkout(auth_client, variant, address, shipping).json()
+    assert start(auth_client, order["id"], "torobpay").json()["code"] == "payment_method_unavailable"
+    assert not Payment.objects.exists()
 
 
 @pytest.mark.parametrize("terminal_id", [None, 0])

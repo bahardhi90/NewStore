@@ -20,6 +20,7 @@ class PaymentCode(models.TextChoices):
     DIGIPAY = "digipay", "دیجی‌پی"
     SNAPPPAY = "snapppay", "اسنپ‌پی"
     SEP = "sep", "سپ"
+    TOROBPAY = "torobpay", "ترب‌پی"
     FAKE = "fake", "درگاه آزمایشی"
 
 
@@ -28,6 +29,7 @@ REQUIRED_CREDENTIALS = {
     PaymentCode.DIGIPAY: ["username", "password", "client_id", "client_secret"],
     PaymentCode.SNAPPPAY: ["username", "password", "client_id", "client_secret"],
     PaymentCode.SEP: ["terminal_id"],
+    PaymentCode.TOROBPAY: ["username", "password", "client_id", "client_secret"],
     PaymentCode.FAKE: [],
 }
 
@@ -39,7 +41,7 @@ def token_cache_key(code: str) -> str:
 class PaymentMethodQuerySet(models.QuerySet):
     def available(self) -> "PaymentMethodQuerySet":
         """Methods customers can choose. The fake gateway never appears unless .env selects it."""
-        methods = self.filter(is_active=True)
+        methods = self.filter(is_active=True).exclude(code=PaymentCode.TOROBPAY)
         if settings.PAYMENT_GATEWAY != PaymentCode.FAKE:
             methods = methods.exclude(code=PaymentCode.FAKE)
         return methods
@@ -93,6 +95,8 @@ class PaymentMethod(TimeStampedModel):
         return missing
 
     def clean(self) -> None:
+        if self.code == PaymentCode.TOROBPAY and self.is_active:
+            raise ValidationError("فعال‌سازی ترب‌پی پس از اتصال درگاه امکان‌پذیر است.")
         if self.min_amount is not None and self.max_amount is not None and self.min_amount > self.max_amount:
             raise ValidationError("حداقل مبلغ نباید از حداکثر مبلغ بیشتر باشد.")
         missing = self.missing_credentials()
