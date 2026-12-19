@@ -28,12 +28,20 @@ class StartedPayment:
     redirect_url: str
 
 
-def available_methods(amount: int | None, *, code: str | None = None) -> Iterator[PaymentMethod]:
+def available_methods(amount: int | None, *, code: str | None = None, campaign: bool = False) -> Iterator[PaymentMethod]:
     methods = PaymentMethod.objects.available()
     if code:
         methods = methods.filter(code=code)
 
     for method in methods:
+        if campaign and method.is_installment:
+            if code:
+                raise StoreError(
+                    msg.CAMPAIGN_INSTALLMENT_BLOCKED,
+                    "campaign_installment_blocked",
+                    errors={"method": [msg.CAMPAIGN_INSTALLMENT_BLOCKED]},
+                )
+            continue
         if method.code == PaymentCode.TOROBPAY:
             if not amount or method.missing_credentials() or not method.supports_amount(amount):
                 continue
@@ -46,9 +54,10 @@ def available_methods(amount: int | None, *, code: str | None = None) -> Iterato
         yield method
 
 
-def _select_method(code: str | None, amount: int) -> PaymentMethod:
+def _select_method(code: str | None, order: Order) -> PaymentMethod:
     """The requested method, or the first available one (e.g. "try again" after a failed payment)."""
-    methods = available_methods(amount, code=code)
+    amount = order.total
+    methods = available_methods(amount, code=code, campaign=order.items.filter(campaign__isnull=False).exists())
     method = next((candidate for candidate in methods if candidate.supports_amount(amount)), None)
     if method is None:
         raise StoreError(
@@ -67,7 +76,7 @@ def start_payment(user, order_id: int, method_code: str | None = None) -> Starte
         if order.status != OrderStatus.PENDING or (order.expires_at and order.expires_at <= timezone.now()):
             raise StoreError(msg.ORDER_NOT_PAYABLE, "order_not_payable", errors={"order_id": [msg.ORDER_NOT_PAYABLE]})
 
-        gateway = get_gateway(_select_method(method_code, order.total).code)
+        gateway = get_gateway(_select_method(method_code, order).code)
         pending = order.payments.filter(status=PaymentStatus.INITIATED)
         current = pending.filter(gateway=PaymentCode.TOROBPAY).first()
         if current and gateway.name == PaymentCode.TOROBPAY and current.raw_request.get("redirect_url"):

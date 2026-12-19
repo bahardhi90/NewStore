@@ -31,7 +31,7 @@ class PaymentMethodForm(forms.ModelForm):
 @admin.register(PaymentMethod)
 class PaymentMethodAdmin(admin.ModelAdmin):
     form = PaymentMethodForm
-    list_display = ["title", "code", "is_active", "order", "connection_status"]
+    list_display = ["title", "code", "is_active", "is_installment", "order", "connection_status"]
     list_editable = ["is_active", "order"]
     readonly_fields = ["code"]
 
@@ -42,7 +42,7 @@ class PaymentMethodAdmin(admin.ModelAdmin):
         return methods
 
     def get_fieldsets(self, request, obj=None):
-        general = ("code", "is_active", "title", "description", "logo", "order", "min_amount", "max_amount")
+        general = ("code", "is_active", "is_installment", "title", "description", "logo", "order", "min_amount", "max_amount")
         if obj and obj.code == PaymentCode.ZARINPAL:
             connection = ("merchant_id", "sandbox")
         elif obj and obj.code == PaymentCode.SEP:

@@ -8,6 +8,7 @@ import { CartLines } from "@/components/cart/CartLines";
 import { CartSummary } from "@/components/cart/CartSummary";
 import { Button, ButtonLink } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
+import { AlertIcon } from "@/components/ui/icons";
 import { Textarea } from "@/components/ui/Input";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { SmartImage } from "@/components/ui/SmartImage";
@@ -57,7 +58,12 @@ export function CheckoutClient() {
     queryFn: () => checkoutApi.paymentMethods(payable),
     enabled: step === 3 && payable > 0 && shippingCost !== null,
   });
-  const usablePayments = paymentMethods.data?.filter((p) => supportsAmount(p, payable)) ?? [];
+  const hasCampaign = cart.items.some((item) => item.is_campaign);
+  const blockedByCampaign = (p: PaymentMethod) => hasCampaign && p.is_installment;
+  const payments = paymentMethods.data ?? [];
+  const regularPayments = payments.filter((p) => !blockedByCampaign(p));
+  const blockedPayments = payments.filter(blockedByCampaign);
+  const usablePayments = regularPayments.filter((p) => supportsAmount(p, payable));
   const selectedPayment = usablePayments.find((p) => p.code === paymentCode)?.code ?? usablePayments[0]?.code ?? null;
 
   const pay = useMutation({
@@ -211,14 +217,17 @@ export function CheckoutClient() {
               {payable > 0 && paymentMethods.isSuccess && usablePayments.length === 0 && <p className="text-sale text-sm">{M.checkout.noPaymentMethod}</p>}
               {payable > 0 && usablePayments.length > 0 && <p className="text-sm">{M.checkout.selectPayment}</p>}
               <div className="flex w-full flex-col gap-3" role="radiogroup" aria-label={M.checkout.selectPayment}>
-                {payable > 0 && paymentMethods.data?.map((p) => {
-                  const usable = supportsAmount(p, payable);
+                {payable > 0 && [...regularPayments, ...blockedPayments].map((p) => {
+                  const blocked = blockedByCampaign(p);
+                  const usable = !blocked && supportsAmount(p, payable);
                   return (
                     <label
                       key={p.code}
                       className={cn(
                         "flex items-center gap-3 rounded-lg border p-4 text-sm",
-                        usable ? "cursor-pointer" : "cursor-not-allowed opacity-60",
+                        blocked && "bg-sand text-muted grayscale",
+                        !usable && !blocked && "opacity-60",
+                        usable ? "cursor-pointer" : "cursor-not-allowed",
                         selectedPayment === p.code ? "border-ink" : "border-line",
                       )}
                     >
@@ -227,6 +236,7 @@ export function CheckoutClient() {
                         name="payment"
                         className="accent-ink"
                         disabled={!usable}
+                        aria-describedby={blocked ? "campaign-payment-note" : undefined}
                         checked={selectedPayment === p.code}
                         onChange={() => setPaymentCode(p.code)}
                       />
@@ -236,13 +246,22 @@ export function CheckoutClient() {
                         </span>
                       )}
                       <span className="flex flex-1 flex-col gap-1">
-                        <span className="font-bold">{p.title}</span>
-                        <span className="text-muted">{usable ? p.description : M.checkout.amountNotSupported}</span>
+                        <span className="flex flex-wrap items-center gap-2 font-bold">
+                          {p.title}
+                          {blocked && <span className="rounded border border-current px-1.5 text-xs font-normal">{M.checkout.disabledPayment}</span>}
+                        </span>
+                        <span className="text-muted">{blocked || usable ? p.description : M.checkout.amountNotSupported}</span>
                       </span>
                     </label>
                   );
                 })}
               </div>
+              {payable > 0 && blockedPayments.length > 0 && (
+                <p role="alert" id="campaign-payment-note" className="flex w-full items-start gap-2 rounded-lg bg-warning-soft p-3 text-sm leading-6 text-warning">
+                  <AlertIcon className="mt-0.5 size-5 shrink-0" />
+                  {M.checkout.campaignInstallmentBlocked}
+                </p>
+              )}
               <p className="text-muted text-sm">{M.checkout.totalsNote}</p>
               <Button size="lg" loading={pay.isPending || pay.isSuccess} disabled={payable > 0 && !selectedPayment} onClick={() => pay.mutate()}>
                 {M.checkout.placeOrder}

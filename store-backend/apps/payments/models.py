@@ -56,6 +56,7 @@ class PaymentMethod(TimeStampedModel):
     title = models.CharField("عنوان نمایشی", max_length=100)
     description = models.CharField("توضیحات", max_length=200, blank=True)
     logo = models.ImageField("لوگو", upload_to="payment-methods/", null=True, blank=True)
+    is_installment = models.BooleanField("پرداخت اقساطی", default=False)
     is_active = models.BooleanField("فعال", default=False)
     order = models.PositiveIntegerField("ترتیب", default=0)
     min_amount = models.PositiveIntegerField("حداقل مبلغ (تومان)", null=True, blank=True)

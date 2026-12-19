@@ -998,6 +998,7 @@ components:
       type: object
       required: [id, product, variant, quantity, unit_price, final_unit_price, line_total]
       properties:
+        is_campaign: { type: boolean }
         id: { type: integer }
         product:
           type: object
@@ -1137,6 +1138,7 @@ components:
       type: object
       required: [code, title]
       properties:
+        is_installment: { type: boolean }
         code: { type: string, example: snapppay }
         title: { type: string, example: اسنپ‌پی }
         description: { type: string }

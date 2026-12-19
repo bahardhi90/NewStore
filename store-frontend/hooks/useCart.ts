@@ -24,6 +24,7 @@ export type CartLineView = {
   discount_percent: number;
   final_unit_price: number;
   line_total: number;
+  is_campaign: boolean;
   warning: string | null;
 };
 
@@ -49,6 +50,7 @@ function fromServer(cart: Cart): CartView {
       discount_percent: i.discount_percent ?? 0,
       final_unit_price: i.final_unit_price,
       line_total: i.line_total,
+      is_campaign: i.is_campaign ?? false,
       warning: i.warning ?? null,
     })),
     item_count: cart.item_count,
@@ -70,6 +72,7 @@ function fromGuest(lines: GuestCartLine[], quote?: Cart): CartView {
     discount_percent: l.discount_percent,
     final_unit_price: l.final_price,
     line_total: l.final_price * l.quantity,
+    is_campaign: false,
     warning: null,
   }));
   const subtotal = items.reduce((sum, i) => sum + i.unit_price * i.quantity, 0);
