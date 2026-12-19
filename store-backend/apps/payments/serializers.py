@@ -6,7 +6,7 @@ from .models import PaymentMethod
 class PaymentMethodSerializer(serializers.ModelSerializer):
     class Meta:
         model = PaymentMethod
-        fields = ["code", "title", "description", "logo", "min_amount", "max_amount"]
+        fields = ["code", "title", "description", "logo", "is_installment", "min_amount", "max_amount"]
 
 
 class PaymentMethodsQuerySerializer(serializers.Serializer):

@@ -132,6 +132,8 @@ export const M = {
     placeOrder: "ثبت سفارش و پرداخت",
     selectPayment: "روش پرداخت را انتخاب کنید",
     noPaymentMethod: "در حال حاضر روش پرداختی فعال نیست. لطفاً بعداً تلاش کنید.",
+    disabledPayment: "غیرفعال",
+    campaignInstallmentBlocked: "با توجه به خرید شما از محصولات کمپین، امکان پرداخت اقساطی وجود ندارد.",
     amountNotSupported: "برای مبلغ این سفارش در دسترس نیست.",
     redirecting: "در حال انتقال به درگاه پرداخت…",
     next: "مرحله بعد",

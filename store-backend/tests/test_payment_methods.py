@@ -59,7 +59,7 @@ def test_methods_endpoint_lists_only_active_and_hides_secrets(api_client):
     enable("digipay")
     body = api_client.get("/api/payments/methods/").json()
     assert [m["code"] for m in body] == ["digipay", "fake"]
-    assert set(body[0]) == {"code", "title", "description", "logo", "min_amount", "max_amount"}
+    assert set(body[0]) == {"code", "title", "description", "logo", "is_installment", "min_amount", "max_amount"}
 
 
 @override_settings(PAYMENT_GATEWAY="zarinpal")

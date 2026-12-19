@@ -16,7 +16,7 @@ from apps.catalog.campaign_pricing import with_campaign_price
 from apps.catalog.models import Campaign, CampaignProduct, CampaignType, Product
 from apps.orders.models import OrderItem
 from apps.orders.services import create_order
-from apps.payments.models import Payment
+from apps.payments.models import Payment, PaymentMethod
 
 from .factories import (
     AddressFactory,
@@ -159,19 +159,40 @@ def test_campaign_boundaries_overlap_and_catalog_queries(api_client, django_asse
     assert api_client.get("/api/campaigns/ended/").status_code == 404
 
 
+def test_mixed_cart_skips_installments_on_retry(auth_client, address, variant, shipping):
+    campaign = campaign_at(timezone.now(), discount_percent=20)
+    CampaignProduct.objects.create(campaign=campaign, product=variant.product)
+    for line in (VariantFactory(stock=5), variant):
+        auth_client.post("/api/cart/items/", {"variant_id": line.pk, "quantity": 1}, format="json")
+    items = auth_client.get("/api/cart/").json()["items"]
+    assert sorted(item["is_campaign"] for item in items) == [False, True]
+    payload = {"address_id": address.pk, "shipping_method_id": shipping.pk}
+    order = auth_client.post("/api/orders/", payload, format="json").json()
+    PaymentMethod.objects.filter(code="fake").update(is_installment=True)
+    response = auth_client.post("/api/payments/start/", {"order_id": order["id"]}, format="json")
+    assert response.json()["code"] == "payment_method_unavailable"
+    assert not Payment.objects.filter(order_id=order["id"]).exists()
+
+
 def test_checkout_payment_snapshot_and_cart_expiry(auth_client, api_client, address, variant, shipping):
     campaign = campaign_at(timezone.now())
     offer = CampaignProduct.objects.create(campaign=campaign, product=variant.product, special_price=700_000, stock_limit=3)
     lines = {"items": [{"variant_id": variant.pk, "quantity": 2}]}
     assert api_client.post("/api/cart/quote/", lines, format="json").json()["total"] == 1_400_000
     auth_client.post("/api/cart/items/", lines["items"][0], format="json")
-    assert auth_client.get("/api/cart/").json()["total"] == 1_400_000
+    cart = auth_client.get("/api/cart/").json()
+    assert cart["total"] == 1_400_000
+    assert cart["items"][0]["is_campaign"] is True
     payload = {"address_id": address.pk, "shipping_method_id": shipping.pk}
     order_response = auth_client.post("/api/orders/", payload, format="json")
     assert order_response.status_code == 201
     order = order_response.json()
     assert order["total"] == 1_460_000
     assert order["items"][0]["campaign"]["normal_unit_price"] == 1_600_000
+    PaymentMethod.objects.filter(code="torobpay").update(is_active=True)
+    blocked = auth_client.post("/api/payments/start/", {"order_id": order["id"], "method": "torobpay"}, format="json")
+    assert blocked.status_code == 400 and blocked.json()["code"] == "campaign_installment_blocked"
+    assert not Payment.objects.filter(order_id=order["id"]).exists()
     start = auth_client.post("/api/payments/start/", {"order_id": order["id"]}, format="json")
     payment = Payment.objects.get(pk=start.json()["payment_id"])
     assert payment.amount == order["total"]

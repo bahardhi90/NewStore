@@ -22,6 +22,7 @@ class CartItemSerializer(serializers.Serializer):
     discount_percent = serializers.IntegerField()
     final_unit_price = serializers.IntegerField()
     line_total = serializers.IntegerField()
+    is_campaign = serializers.BooleanField()
     warning = serializers.CharField(allow_null=True)
 
 
@@ -55,6 +56,7 @@ class CartSerializer(serializers.Serializer):
                     "variant": VariantSerializer(item.variant).data,
                     "quantity": item.quantity,
                     **line_prices(item, prices.get(product.pk) or product),
+                    "is_campaign": bool(getattr(prices.get(product.pk), "selected_campaign_entry", None)),
                     "warning": item_warning(item),
                 }
             )

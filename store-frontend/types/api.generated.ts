@@ -796,6 +796,7 @@ export interface components {
             newest: components["schemas"]["ProductListItem"][];
         };
         CartItem: {
+            is_campaign?: boolean;
             id: number;
             product: {
                 id?: number;
@@ -914,6 +915,7 @@ export interface components {
             results: components["schemas"]["Order"][];
         };
         PaymentMethod: {
+            is_installment?: boolean;
             /** @example snapppay */
             code: string;
             /** @example اسنپ‌پی */

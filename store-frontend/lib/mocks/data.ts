@@ -317,6 +317,6 @@ export const paymentMethods: PaymentMethod[] = [
     min_amount: null,
     max_amount: null,
   },
-  { code: "digipay", title: "دیجی‌پی", description: "خرید اعتباری و اقساطی با دیجی‌پی", logo: null, min_amount: null, max_amount: null },
-  { code: "snapppay", title: "اسنپ‌پی", description: "خرید اقساطی با اسنپ‌پی", logo: null, min_amount: null, max_amount: null },
+  { code: "digipay", is_installment: true, title: "دیجی‌پی", description: "خرید اعتباری و اقساطی با دیجی‌پی", logo: null, min_amount: null, max_amount: null },
+  { code: "snapppay", is_installment: true, title: "اسنپ‌پی", description: "خرید اقساطی با اسنپ‌پی", logo: null, min_amount: null, max_amount: null },
 ];
