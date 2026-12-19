@@ -7,9 +7,12 @@ import { Header } from "@/components/layout/Header";
 import { Providers } from "@/components/layout/Providers";
 import { M } from "@/constants/messages";
 import { getSiteSettings } from "@/lib/api/catalog";
-import { SITE_URL } from "@/lib/env";
+import { IS_PROD, SITE_URL } from "@/lib/env";
 
 import "./globals.css";
+
+const measurementId = "G-G3119LKX8R";
+const analyticsEnabled = IS_PROD && /^https:\/\/(www\.)?radawear\.com$/.test(SITE_URL);
 
 const vazirmatn = localFont({
   src: "./fonts/Vazirmatn-wght.woff2",
@@ -41,6 +44,26 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="fa" dir="rtl" className={vazirmatn.variable}>
+      {analyticsEnabled && (
+        <head>
+          <script async src={`https://www.googletagmanager.com/gtag/js?id=${measurementId}`} />
+          <script
+            dangerouslySetInnerHTML={{
+              __html: `
+                window.dataLayer = window.dataLayer || [];
+                function gtag(){window.dataLayer.push(arguments);}
+                gtag('js', new Date());
+                // GA4 Enhanced Measurement handles subsequent history changes.
+                var radaGaOptions = {};
+                if (location.pathname.startsWith('/payment/result')) {
+                  radaGaOptions.page_location = location.origin + location.pathname;
+                }
+                gtag('config', '${measurementId}', radaGaOptions);
+              `,
+            }}
+          />
+        </head>
+      )}
       <body className="flex min-h-dvh flex-col">
         <a
           href="#main"
